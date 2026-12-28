@@ -38,6 +38,13 @@ taste), **Blend** (taste plus crowd activity), **Most commented** (taste
 ignored) and **Newest**. A *min match* slider hides anything below a threshold;
 every row shows a match percentage, and **Why** lists the terms that moved it.
 
+**Comments** — the comment count on a story in Feed or Votes opens its thread
+in place. A comment's orange edge fades once you have read it, and that is
+remembered on every device, and the thread reopens where you left it. **Next unread** (or `n`)
+jumps ahead. Tap a comment to mark it read or unread by hand; tap its name
+line to fold it and its replies away. The address is Hacker News' own, `/item?id=`, so any thread opens by
+swapping the host.
+
 **Votes** — every verdict you have cast, newest first, one row per story with
 the vote marked yes, no or skipped. Filter by verdict; change or remove a vote
 inline and it retrains like anywhere else — this is also where a mis-swipe in
@@ -295,6 +302,8 @@ request is user 1. Mailing a link instead of pasting it is not built; the
 | `GET`  | `/api/train` | training status: `running`, `pending`, `last` result, `lastError` |
 | `POST` | `/api/sync` | fetch stories in the background; `{ days }` or `{ from, to }`, plus `pagesPerDay`, `minPoints`. Answers `202` (`started` or `busy`) |
 | `GET`  | `/api/sync` | sync status: `running`, `progress`, `last` result, `lastError` |
+| `GET`  | `/api/thread?id=` | a comment thread in reading order, with your `reads`. Answers with the kept copy at once if there is one; `stale` says it is over two minutes old, and `fresh=1` fetches a newer one |
+| `POST` | `/api/reads` | `{ id, read?, unread?, folded?, unfolded?, ignored?, unignored?, at? }` — what changed in a thread: lists of comment ids, and your place |
 | `GET`  | `/api/explain?id=` | per-feature contributions for one story |
 | `GET`  | `/api/stats` | corpus, votes, metrics, learned signals, and `user` (who is signed in) |
 | `POST` | `/api/me` | `{ displayName }` — set your own name |
@@ -325,6 +334,7 @@ src/hn.rs            Algolia HN API fetch + day sync
 src/firebase.rs      HN item API — repairs days Algolia's index lost
 src/http_client.rs   the shared JSON fetch and its retry rule
 src/db.rs            Postgres schema, the connection wrapper, and queries
+src/thread.rs        comment threads: fetch, keep, put in reading order
 src/dates.rs         UTC day arithmetic
 src/service.rs       train, score, rank, explain
 src/server.rs        HTTP API + static hosting

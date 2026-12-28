@@ -23,6 +23,9 @@ export const state = {
   // The feed's filters are a projection of the GET parameters (FEED_DEFAULTS,
   // below); offset/items/loading are paging state and stay out of the URL.
   feed: { ...FEED_DEFAULTS, offset: 0, items: [], loading: false },
+  // The open thread: its story, the comments in reading order, the ids you
+  // have read and the one at the top of the screen (item.js).
+  item: { id: null, story: null, comments: [], read: new Set(), folded: new Set(), ignored: new Set(), at: null, loadedAt: 0, ticket: 0, unsaved: false },
   votes: { value: 'all', offset: 0, items: [], loading: false },
   // Which of the welcome flow's two screens is up. Whether the flow is up at
   // all is `view === 'onboard'`, like any other view — see onboard.js.

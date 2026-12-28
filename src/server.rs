@@ -38,13 +38,13 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::dates::iso_now;
+use crate::dates::{iso_now, now_seconds};
 use crate::db::{
-    create_invite, create_login_link, create_session, create_user, delete_session, delete_vote,
-    get_user, import_vote, list_invites, list_invites_by, list_users, open_db, outstanding_invites,
-    peek_invite, peek_login_link, redeem_invite, redeem_login_link, revoke_invite, session_user,
-    set_display_name, upsert_story, vote_counts, Db, Story, User, UserError, SESSION_TTL_SECS,
-    STORY_SELECT,
+    comment_reads, create_invite, create_login_link, create_session, create_user, delete_session,
+    delete_vote, get_user, import_vote, list_invites, list_invites_by, list_users, open_db,
+    outstanding_invites, peek_invite, peek_login_link, redeem_invite, redeem_login_link,
+    revoke_invite, save_reads, session_user, set_display_name, upsert_story, vote_counts, Db,
+    ReadChanges, Story, User, UserError, SESSION_TTL_SECS, STORY_SELECT,
 };
 use crate::hn::fetch_story;
 use crate::http_client::{Fetch, HttpFetcher};
@@ -54,6 +54,7 @@ use crate::service::{
     SyncRequest, EXPLORE, QUEUE_MIN_POINTS, ROUND_SIZE,
 };
 use crate::syncer::Syncer;
+use crate::thread::{fetch_thread, is_fresh, load_thread, save_thread, thread_of};
 use crate::trainer::Trainer;
 
 const COOKIE: &str = "rk_token";
@@ -70,6 +71,8 @@ pub struct App {
     pub trainer: Arc<Trainer>,
     pub syncer: Arc<Syncer>,
     pub fetch: Box<dyn Fetch + Send + Sync>,
+    /// Hacker News for the comments reader, where somebody is waiting.
+    pub reader_fetch: Box<dyn Fetch + Send + Sync>,
     pub public_dir: PathBuf,
     /// The operator token, for public hosting: sent as a Bearer by the hourly
     /// sync machine and the preview workflow. It is not a login — users sign
@@ -88,6 +91,7 @@ impl App {
             syncer: Syncer::new(db_url, Arc::clone(&cache)),
             cache,
             fetch: Box::new(HttpFetcher::default()),
+            reader_fetch: Box::new(HttpFetcher::impatient()),
             public_dir,
             auth_token,
         })
@@ -538,9 +542,15 @@ const VOTE_VALUES: [i64; 3] = [1, -1, 0];
 // for the same reason, even though nothing links to it: the welcome flow is a
 // view, so the address bar says so while it runs, and a refresh there has to
 // reach the shell — which then sends whoever it is to the right place.
-const APP_PATHS: [&str; 7] = [
-    "/", "/train", "/explore", "/feed", "/brain", "/votes", "/onboard",
+// `/item` is Hacker News' own path for a thread, so `/item?id=` works with
+// only the host swapped.
+const APP_PATHS: [&str; 8] = [
+    "/", "/train", "/explore", "/feed", "/brain", "/votes", "/onboard", "/item",
 ];
+
+/// The most comments one request may mark: past any real thread, short of a
+/// runaway client.
+const READS_MAX: usize = 10_000;
 
 /// Resolve a request path inside the public directory. Segments are folded the
 /// way path normalisation does — `..` pops, and never past the root, so the
@@ -1160,6 +1170,73 @@ fn route(
             let db = app.lock_db();
             delete_vote(&db, user, story_id);
             Ok((200, json!({"ok": true, "votes": vote_counts(&db, user)})))
+        }
+
+        // The comments reader (docs/design/reader.md): a thread, and how far
+        // into it the caller got. A thread already kept is answered at once,
+        // however old, and `stale` tells the reader to ask again with
+        // `fresh=1` behind the page: HN takes seconds over a large thread.
+        // Only that, and a first opening, waits for HN, with the connection
+        // released meanwhile (issue #115). `stale` on a `fresh=1` answer
+        // means HN could not be reached.
+        ("GET", "/api/thread") => {
+            let id = num_i(params, "id", -1);
+            if id <= 0 {
+                return Err(http_error(400, "id required"));
+            }
+            let (known, kept) = {
+                let db = app.lock_db();
+                let known = thread_of(&db, id).unwrap_or(id);
+                (known, load_thread(&db, known))
+            };
+            let thread = match kept {
+                Some(kept) if is_fresh(&kept) || !flag(params, "fresh") => kept,
+                kept => match fetch_thread(app.reader_fetch.as_ref(), known) {
+                    Ok(Some(fetched)) => {
+                        let db = app.lock_db();
+                        save_thread(&db, &fetched, now_seconds());
+                        load_thread(&db, fetched.head.id).expect("saved thread")
+                    }
+                    failed => kept.ok_or_else(|| match failed {
+                        Ok(_) => http_error(404, "Hacker News has no thread by that id."),
+                        Err(e) => {
+                            eprintln!("[thread {id}] {e}");
+                            http_error(502, "Hacker News did not answer. Try again.")
+                        }
+                    })?,
+                },
+            };
+            let reads = comment_reads(&app.lock_db(), user, thread.story.id);
+            let mut answer = json!(thread);
+            answer["reads"] = json!(reads);
+            answer["stale"] = json!(!is_fresh(&thread));
+            Ok((200, answer))
+        }
+
+        ("POST", "/api/reads") => {
+            let body = read_body(request, 200_000)?;
+            let positive = |v: Option<&Value>| json_int(v).filter(|id| *id > 0);
+            let id = positive(body.get("id")).ok_or_else(|| http_error(400, "id required"))?;
+            let ids = |key: &str| -> Result<Vec<i64>, HttpError> {
+                let Some(list) = body.get(key) else {
+                    return Ok(Vec::new());
+                };
+                list.as_array()
+                    .filter(|ids| ids.len() <= READS_MAX)
+                    .and_then(|ids| ids.iter().map(|v| positive(Some(v))).collect())
+                    .ok_or_else(|| http_error(400, format!("{key} must be a list of comment ids")))
+            };
+            let changes = ReadChanges {
+                read: ids("read")?,
+                unread: ids("unread")?,
+                folded: ids("folded")?,
+                unfolded: ids("unfolded")?,
+                ignored: ids("ignored")?,
+                unignored: ids("unignored")?,
+                at: positive(body.get("at")),
+            };
+            save_reads(&app.lock_db(), user, id, &changes);
+            Ok((200, json!({"ok": true})))
         }
 
         // Voting only records; the client asks for a retrain when it is ready.

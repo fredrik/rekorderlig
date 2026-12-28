@@ -9,7 +9,7 @@
 
 // Every view is imported for its registration (see registry.js), which is
 // what lets the router start them without importing them back. The named
-// imports below are the two the keyboard needs, and the one the boot does.
+// imports below are the three the keyboard needs, and the one the boot does.
 import './brain.js';
 import './feed.js';
 import './onboard.js';
@@ -18,9 +18,10 @@ import './votes.js';
 import { refreshStats } from './chrome.js';
 import { $ } from './dom.js';
 import { hook } from './registry.js';
+import { itemKeys } from './item.js';
 import { voteExplore } from './explore.js';
 import { onboardingRoute } from './onboard.js';
-import { showView, urlFor, viewFromPath } from './router.js';
+import { navigate, showView, urlFor, viewFromPath } from './router.js';
 import { state } from './state.js';
 import { vote } from './train.js';
 
@@ -38,7 +39,22 @@ $('.brand').addEventListener('click', (e) => {
   showView('feed');
 });
 
-// Arrows only, one binding per action, mirroring the glyphs on the buttons.
+// A thread opens in place, from whichever list links to it. The link is a real
+// one, so a modified click is again the browser's.
+document.addEventListener('click', (e) => {
+  const link = e.target.closest?.('a[href^="/item?"]');
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+  e.preventDefault();
+  navigate(link.getAttribute('href'));
+});
+
+// The reader's keys are its own; see `itemKeys`.
+document.addEventListener('keydown', (e) => {
+  if (state.view !== 'item' || e.metaKey || e.ctrlKey || e.altKey) return;
+  itemKeys[e.key]?.();
+});
+
+// Arrows only in the decks, one binding per action, mirroring the glyphs on the buttons.
 document.addEventListener('keydown', (e) => {
   const judge = state.view === 'train' ? vote : state.view === 'explore' ? voteExplore : null;
   if (!judge || e.metaKey || e.ctrlKey || e.altKey) return;

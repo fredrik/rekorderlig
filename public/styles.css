@@ -520,6 +520,97 @@ li.story.voted-skip { border-left-color: var(--faint); }
 .invite-list .muted { font-size: 13px; }
 .invite-list button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
 
+/* ---------------------------------------------------------------- reader */
+/* Comments (item.js): a flat list, indented by `--depth` and never nested, so
+   a long thread is one plain column to lay out. The rail down the left of each
+   comment carries the one thing worth seeing at a glance: orange is unread. */
+.prose { font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; }
+#item-head { padding: 6px 0 14px; }
+.item-title { font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; text-decoration: none; overflow-wrap: anywhere; }
+a.item-title:hover { color: var(--accent); }
+#item-head .prose { margin-top: 12px; }
+/* No scroll anchoring: item.js places the page itself, and closing a tree above
+   the browser's chosen anchor moved it again afterwards. */
+ol.comments { list-style: none; margin: 0; padding: 0 0 40px; overflow-anchor: none; }
+/* The indent stops growing at eight levels: past that a phone has no column
+   left to read in. The scroll margin is just under TOP_LINE in item.js. */
+.comment {
+  margin: 14px 0 0 calc(min(var(--depth), 8) * 12px); padding-left: 11px;
+  border-left: 2px solid var(--accent); scroll-margin-top: 90px;
+}
+.comment.top { margin-top: 26px; }
+/* FADE_MS in item.js is this wait and fade together.
+   Read, the orange drains out of the rail and the words stay as they were: the
+   fade waits a moment and takes its time, so it never pulls the eye back from
+   the next comment. A tap answers at once, and so does going back to unread. */
+.comment { transition: border-left-color .25s ease; }
+.comment.read { border-left-color: var(--line); transition: border-left-color 1.8s ease 1s; }
+.comment.read.by-hand { transition: border-left-color .25s ease; }
+.comment > .prose { cursor: pointer; }
+.comment-head {
+  display: flex; align-items: center; gap: 8px; padding: 2px 0 4px; font-size: 12.5px; color: var(--muted);
+}
+/* Names give way before the row does: a row wider than a phone widens the whole
+   page there, and every jump then lands in the wrong place. */
+.comment-head > * { white-space: nowrap; flex-shrink: 0; }
+.comment-head > b, .comment-head > .answers, .comment-head > .fold-count { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.comment.folded .answers, .comment.folded .when { display: none; }
+.comment-head button, #item-branch button, .peek-head button { border: 0; background: transparent; padding: 0; font-size: inherit; color: inherit; }
+/* Small to look at and large to hit: the padding is taken back as margin. */
+.comment-head .fold, .comment-head .not-interested, .comment-head .answers { padding: 10px 8px; margin: -10px -8px; }
+.comment-head .fold, #item-branch .fold { font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.comment-head .answers { flex-shrink: 3; color: var(--faint); }
+.comment-head .not-interested { margin-left: auto; color: var(--faint); }
+.comment-head button:hover, #item-branch button:hover, .peek-head button:hover { color: var(--accent); }
+.comment-head b { font-weight: 650; }
+.comment-head .op { color: var(--accent); }
+.fold-count { font-variant-numeric: tabular-nums; }
+.comment.folded .prose, .comment.folded .peek { display: none; }
+/* Closed, the rail speaks for what is under it too: dashed when you have read
+   the comment and not all of its replies. */
+.comment.folded.read.unread-under { border-left: 2px dashed var(--accent); }
+.comment.ignored, .comment.ignored.read { border-left: 2px solid var(--line); }
+.comment.ignored .comment-head { color: var(--faint); }
+/* What a comment answers, under its name line. */
+.peek { margin: 4px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; color: var(--muted); }
+.peek-head { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 4px; }
+.peek-head button { text-decoration: underline; text-underline-offset: 2px; }
+.peek-text { max-height: 40vh; overflow-y: auto; font-size: 14px; }
+/* Which branch you are in, pinned under the header. TOP_LINE in item.js and
+   the scroll margin above leave room for it. */
+#item-branch {
+  position: fixed; z-index: 19; top: 32px; padding-top: 14px; /* up behind the header's fade */
+  left: max(16px, calc(50vw - 344px)); right: max(16px, calc(50vw - 344px));
+  display: flex; align-items: center; gap: 12px; height: 48px;
+  background: var(--bg); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted);
+}
+#item-branch[hidden] { display: none; }
+#item-branch button { height: 34px; }
+#branch-top { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#branch-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#branch-ignore { margin-left: auto; white-space: nowrap; }
+.prose p { margin: .65em 0 0; }
+.prose a { text-decoration-color: var(--faint); text-underline-offset: 2px; }
+.prose pre { margin: .65em 0 0; padding: 8px 10px; overflow-x: auto; border-radius: 8px; background: var(--surface-2); font-size: 13px; overflow-wrap: normal; }
+/* The reading clock's workings, in the right margin; no margin, no panel. */
+#item-debug {
+  position: fixed; top: 80px; left: calc(50vw + 368px); right: 12px; margin: 0;
+  font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1080px) { #item-debug { display: none; } }
+/* Above the tab bar, within reach of a thumb. */
+#item-tools {
+  position: fixed; z-index: 25; right: max(16px, calc(50vw - 344px));
+  bottom: calc(80px + env(safe-area-inset-bottom)); display: flex; gap: 8px;
+}
+#item-tools button {
+  border: 0; border-radius: 999px; padding: 10px 16px;
+  background: var(--accent); color: #fff; font-size: 14px; font-weight: 650;
+  font-variant-numeric: tabular-nums; box-shadow: var(--shadow);
+}
+#item-tools #item-fresh { background: var(--ink); color: var(--bg); }
+
 /* -------------------------------------------------------------- onboarding */
 /* The welcome flow (onboard.js), for the user an invite just minted. A view
    like the others — the router hides and shows `#view-onboard`, and the tab

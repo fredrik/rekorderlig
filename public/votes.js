@@ -4,7 +4,7 @@
 import { register } from './registry.js';
 import { refreshStats, renderTagline } from './chrome.js';
 import { $, api, el, icon } from './dom.js';
-import { ago, pct, plural } from './format.js';
+import { ago, pct, plural, storyLink } from './format.js';
 import { state } from './state.js';
 import { setVotesNote } from './status.js';
 
@@ -121,8 +121,7 @@ function renderVoteRow(story) {
 
   const title = el('a', {
     className: 'story-title',
-    href: story.url ?? `https://news.ycombinator.com/item?id=${story.id}`,
-    target: '_blank', rel: 'noreferrer',
+    ...storyLink(story),
   }, [story.title, ' ', el('span', { className: 'dom' }, story.domain ? `(${story.domain})` : '')]);
 
   // Verdict buttons here set a value outright (no toggle-off, unlike the
@@ -160,9 +159,8 @@ function renderVoteRow(story) {
 
   const sub = el('div', { className: 'story-sub' }, [
     el('span', {}, `Voted ${ago(story.voted_at)}`),
-    el('span', {}, plural(story.num_comments, 'comment')),
+    el('a', { href: `/item?id=${story.id}` }, plural(story.num_comments, 'comment')),
     flag,
-    el('a', { href: `https://news.ycombinator.com/item?id=${story.id}`, target: '_blank', rel: 'noreferrer' }, 'Thread'),
     mini,
   ]);
 
@@ -188,4 +186,7 @@ new IntersectionObserver((entries) => {
   loadVotes();
 }, { rootMargin: '400px' }).observe($('#votes-sentinel'));
 
-register('votes', { show: () => loadVotes({ reset: true }) });
+register('votes', {
+  // Back from a thread, the list is kept, and your place in it.
+  show: ({ from }) => { if (from !== 'item' || !state.votes.items.length) loadVotes({ reset: true }); },
+});

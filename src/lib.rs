@@ -18,5 +18,6 @@ pub mod service;
 pub mod sync_remote;
 
 pub mod syncer;
+pub mod thread;
 pub mod trainer;
 pub mod version;

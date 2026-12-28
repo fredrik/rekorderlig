@@ -1,5 +1,5 @@
 /* Which section is on screen, and what its URL is (`urlFor()`, `navigate()`);
-   hides and shows the six sections, and takes the tab bar away for the
+   hides and shows the seven sections, and takes the tab bar away for the
    welcome flow.
 
    Views register themselves (see registry.js); this file imports none of them,
@@ -19,7 +19,11 @@ import { state } from './state.js';
 // app.js, and onboard.js for the fact itself). It is listed here so a stale
 // `/onboard` in the address bar resolves to a real view rather than silently
 // to Train, and so this loop hides its section like any other.
-const VIEWS = ['train', 'explore', 'feed', 'votes', 'brain', 'onboard'];
+const VIEWS = ['train', 'explore', 'feed', 'votes', 'brain', 'onboard', 'item'];
+
+// The list a thread was opened from, and how far down it you were: coming
+// back from the comments should land where you left, not at the top.
+let left = { view: null, y: 0 };
 
 export const viewFromPath = () => {
   const name = location.pathname.replace(/^\//, '');
@@ -39,6 +43,8 @@ export function showView(view, { push = true } = {}) {
   // they are written from `state.feed` rather than copied off the current URL
   // — so leaving the feed and coming back by a tab restores the filters you
   // left it under, and the address bar keeps saying what the list is showing.
+  const from = state.view;
+  if (view === 'item' && from !== 'item') left = { view: from, y: scrollY };
   const url = urlFor(view);
   if (push && location.pathname + location.search !== url) history.pushState(null, '', url);
   state.view = view;
@@ -54,7 +60,8 @@ export function showView(view, { push = true } = {}) {
   // view is still the router's to paint, and one writer per flag.
   $('nav.tabs').hidden = view === 'onboard';
   renderTagline();
-  hook(view, 'show')?.();
+  hook(view, 'show')?.({ from });
+  if (from === 'item' && view !== 'item') scrollTo(0, left.view === view ? left.y : 0);
 }
 
 /**

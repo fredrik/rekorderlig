@@ -3,7 +3,7 @@
 
 import { certainty } from './certainty.js';
 import { el, icon } from './dom.js';
-import { pct, plural } from './format.js';
+import { pct, plural, storyLink } from './format.js';
 import { state } from './state.js';
 import { setTrainStatus } from './status.js';
 
@@ -29,8 +29,7 @@ export function showReveal(prediction, value, story) {
   const title = story
     ? el('a', {
         className: 'judged-title',
-        href: story.url ?? `https://news.ycombinator.com/item?id=${story.id}`,
-        target: '_blank', rel: 'noreferrer',
+        ...storyLink(story),
         title: story.title,
       }, story.title)
     : null;

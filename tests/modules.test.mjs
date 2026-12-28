@@ -21,7 +21,7 @@ const graph = new Map(files.map((f) => [f, [...readFileSync(new URL(f, DIR), 'ut
   .matchAll(/^\s*import\s+(?:[^'"]*from\s*)?['"]\.\/([\w-]+\.js)['"]/gm)]
   .map((m) => m[1])]));
 
-const VIEWS = ['train.js', 'explore.js', 'feed.js', 'votes.js', 'brain.js', 'onboard.js'];
+const VIEWS = ['train.js', 'explore.js', 'feed.js', 'votes.js', 'brain.js', 'onboard.js', 'item.js'];
 
 const src = (f) => readFileSync(new URL(f, DIR), 'utf8');
 
@@ -120,7 +120,7 @@ test('the leaf modules stay leaves', () => {
   // These are imported by tests and by nearly every view. A dependency here is
   // how a cycle gets in, and format/certainty/feed-params must additionally
   // stay DOM-free so they can be imported and run at all.
-  for (const leaf of ['format.js', 'certainty.js', 'feed-params.js', 'registry.js']) {
+  for (const leaf of ['format.js', 'certainty.js', 'feed-params.js', 'reading.js', 'registry.js']) {
     assert.deepEqual(graph.get(leaf), [], `${leaf} is no longer a leaf`);
     // Code only: prose about "a window back from now" is not a DOM access, and
     // a test that cannot tell the difference fails on the comment that explains

@@ -27,7 +27,7 @@ class El {
     this.tagName = tag.toUpperCase();
     this.sel = sel;
     this.dataset = {};
-    this.style = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
     this.attrs = {};
     this.children = [];
     this.hidden = false;
@@ -63,6 +63,10 @@ class El {
     return this._text;
   }
   set textContent(v) { this._text = String(v ?? ''); this.children = []; }
+  get firstChild() { return this.children[0] ?? null; }
+  get lastChild() { return this.children.at(-1) ?? null; }
+  scrollIntoView() { globalThis.scrolledTo = this; }
+  getBoundingClientRect() { return { bottom: Infinity }; } // off the screen until a test says otherwise
   append(...kids) { this.children.push(...kids.flat().filter((k) => k !== '' && k != null)); }
   replaceChildren(...kids) { this.children = kids.flat().filter((k) => k !== '' && k != null); }
   remove() {}
@@ -161,6 +165,7 @@ export async function mount({
     querySelectorAll: () => [],
     createElement: (t) => new El(t),
     createElementNS: (_ns, t) => new El(t),
+    createDocumentFragment: () => new El('fragment'),
     addEventListener() {},
   };
   globalThis.document = doc;
@@ -183,8 +188,25 @@ export async function mount({
   };
   globalThis.localStorage = { getItem: () => null, setItem() {} };
   globalThis.matchMedia = () => ({ matches: false });
-  globalThis.IntersectionObserver = class { observe() {} };
-  globalThis.addEventListener = () => {};
+  globalThis.scrollY = 0;
+  globalThis.innerHeight = 800;
+  globalThis.getSelection = () => '';
+  globalThis.scrollTo = (_x, y) => { globalThis.scrollY = y; };
+  // Observers are kept so a test can say what came on and off the screen.
+  globalThis.observers = [];
+  globalThis.IntersectionObserver = class {
+    constructor(fn) { this.fn = fn; globalThis.observers.push(this); }
+    observe() {}
+    disconnect() {}
+  };
+  // Every body is one text node: enough to render a comment's words. What the
+  // reader does with real markup needs a real parser, and a browser.
+  globalThis.DOMParser = class {
+    parseFromString(html) { return { body: { childNodes: [{ nodeType: 3, textContent: html }] } }; }
+  };
+  // Kept, so a test can take the window away and bring it back.
+  globalThis.windowListeners = {};
+  globalThis.addEventListener = (type, fn) => { (globalThis.windowListeners[type] ??= []).push(fn); };
   // A browser tab is not kept alive by a pending timer, and neither should the
   // test runner be: the reveal's fade sits on a 5.5s timeout, which otherwise
   // holds every one of these files open long after its assertions are done.

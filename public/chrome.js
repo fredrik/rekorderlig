@@ -25,6 +25,13 @@ export function renderTagline() {
     t.textContent = `${s.votes.up} yes · ${s.votes.down} no · ${s.votes.skip} skipped`;
     return;
   }
+  if (state.view === 'item') {
+    const { comments, read, unsaved } = state.item;
+    const done = comments.filter((c) => read.has(c.id)).length;
+    t.textContent = unsaved ? 'Your place is not saved yet, retrying'
+      : comments.length ? `${done} / ${comments.length} read` : '';
+    return;
+  }
   const accuracy = s.model?.metrics?.accuracy != null ? `${pct(s.model.metrics.accuracy)} accurate` : 'learning';
   // Mid-round the header is the progress meter — the point of a round is that
   // you can see the end of it. Between rounds it goes back to describing the
