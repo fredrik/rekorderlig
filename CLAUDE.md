@@ -85,7 +85,7 @@ Reading comments — `docs/design/reader.md`:
 
 - Opening `/item?id=` fetches the thread and keeps it in `threads` and
   `comments`, never in `stories`. What you have read is `comment_reads`:
-  per user, merged as a union.
+  per user, written as changes, never replaced whole.
 - Comment text is untrusted HTML: rebuilt by `prose()`, never `innerHTML`.
 
 Front end — `docs/design/frontend.md`, `feed-url.md`:

@@ -61,13 +61,15 @@ impl Default for HttpFetcher {
 }
 
 impl HttpFetcher {
-    /// For a request somebody is watching: one short attempt. The patience
+    /// For a request somebody is watching: one attempt. The patience
     /// above is for a walk over days of history; on the request path it would
     /// outlast the browser's own deadline while holding one of four workers.
+    /// Fifteen seconds, because Algolia takes three over a 1,300-comment
+    /// thread on a good day.
     pub fn impatient() -> HttpFetcher {
         HttpFetcher {
             agent: ureq::AgentBuilder::new()
-                .timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(15))
                 .build(),
             retries: 0,
         }

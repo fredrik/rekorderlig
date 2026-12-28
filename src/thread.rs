@@ -18,7 +18,7 @@ use crate::http_client::{Fetch, FetchError};
 const ALGOLIA: &str = "https://hn.algolia.com/api/v1/items";
 const FIREBASE: &str = "https://hacker-news.firebaseio.com/v0/item";
 
-/// How old a stored thread may be and still be served without asking HN.
+/// How old a kept thread may be before the reader asks HN for a newer one.
 /// Long enough that stepping out to the article and back costs nothing, short
 /// enough that a live discussion is never far behind.
 pub const FRESH_SECS: i64 = 120;

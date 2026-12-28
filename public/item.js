@@ -7,11 +7,10 @@ import { register } from './registry.js';
 import { renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
 import { ago, plural, readerHref } from './format.js';
-import { nextUnread, resumeAt, subtreeEnd } from './reading.js';
+import { nextUnread, resumeAt, settled, subtreeEnd } from './reading.js';
 import { state } from './state.js';
 
-// How long a comment must have been on screen for scrolling past it to count
-// as reading it. A flick through the page shows each one for a few tenths.
+// How long a comment must have been on screen before it can count as read. A flick through the page shows each one for a few tenths.
 const DWELL_MS = 1000;
 
 // The sticky header covers this much; a comment above the line is gone. The
@@ -21,6 +20,11 @@ const TOP_LINE = 64;
 
 // Reading is saved in small batches: often enough that a killed tab loses a
 // few seconds at most, seldom enough not to be a request per comment.
+// A comment is read once its end has come up to this share of the screen: it
+// dims where you can see it happen, just behind where you are reading.
+const READ_LINE = 0.5;
+const SWEEP_MS = 400;
+
 const SAVE_MS = 2000;
 const RETRY_MS = 10_000;
 
@@ -34,6 +38,9 @@ let observer = null;
 /** Index → when it came on screen. */
 const visible = new Map();
 
+/** Comments you marked by hand; scrolling does not overrule you. */
+const byHand = new Set();
+
 /**
  * What the server has not been told yet, per thread, so opening another
  * thread (or a failed save) drops nothing.
@@ -41,14 +48,18 @@ const visible = new Map();
 const unsaved = new Map();
 let saveTimer = null;
 
-function queueSave(ids, at) {
+/** `marks` is [id, read?] pairs, `folds` [id, folded?]; the last word wins. */
+function queueSave({ marks = [], folds = [], at = null }) {
   const t = state.item;
-  const batch = unsaved.get(t.id) ?? { read: new Set(), at: null };
-  for (const id of ids) batch.read.add(id);
+  const batch = unsaved.get(t.id) ?? { marks: new Map(), folds: new Map(), at: null };
+  for (const [id, read] of marks) batch.marks.set(id, read);
+  for (const [id, folded] of folds) batch.folds.set(id, folded);
   if (at != null) batch.at = at;
   unsaved.set(t.id, batch);
   saveTimer ??= setTimeout(save, SAVE_MS);
 }
+
+const only = (changes, value) => [...changes].filter(([, v]) => v === value).map(([id]) => id);
 
 async function save() {
   clearTimeout(saveTimer);
@@ -60,13 +71,19 @@ async function save() {
     try {
       // keepalive: this also runs as the page is being closed.
       await api('/api/reads', {
-        method: 'POST', keepalive: true, body: { id, read: [...batch.read], at: batch.at },
+        method: 'POST', keepalive: true, body: {
+          id,
+          read: only(batch.marks, true), unread: only(batch.marks, false),
+          folded: only(batch.folds, true), unfolded: only(batch.folds, false),
+          at: batch.at,
+        },
       });
     } catch {
       failed = true;
       const since = unsaved.get(id);
       unsaved.set(id, {
-        read: new Set([...batch.read, ...(since?.read ?? [])]),
+        marks: new Map([...batch.marks, ...(since?.marks ?? [])]),
+        folds: new Map([...batch.folds, ...(since?.folds ?? [])]),
         at: since?.at ?? batch.at,
       });
     }
@@ -84,23 +101,49 @@ window.addEventListener('pagehide', flush);
 
 function paintProgress() {
   const t = state.item;
-  const left = t.comments.filter((c) => !t.read.has(c.id)).length;
+  const done = settled(t.comments, t.read, t.folded);
+  const left = t.comments.filter((c) => !done.has(c.id)).length;
   const btn = $('#item-next');
   btn.hidden = left === 0;
   btn.textContent = `Next unread · ${left}`;
   if (state.view === 'item') renderTagline();
 }
 
-function markRead(indexes) {
+function mark(indexes, read) {
   const t = state.item;
-  const fresh = indexes.filter((i) => !t.read.has(t.comments[i].id));
-  if (!fresh.length) return;
-  for (const i of fresh) {
-    t.read.add(t.comments[i].id);
-    rows[i].classList.add('read');
+  const changed = indexes.filter((i) => t.read.has(t.comments[i].id) !== read);
+  if (!changed.length) return;
+  for (const i of changed) {
+    const { id } = t.comments[i];
+    if (read) t.read.add(id); else t.read.delete(id);
+    rows[i].classList.toggle('read', read);
   }
-  queueSave(fresh.map((i) => t.comments[i].id));
+  queueSave({ marks: changed.map((i) => [t.comments[i].id, read]) });
   paintProgress();
+}
+
+/** What scrolling does: marks as read, except where you have had your say. */
+const markRead = (indexes) => mark(indexes.filter((i) => !byHand.has(state.item.comments[i].id)), true);
+
+function toggleRead(i) {
+  const { id } = state.item.comments[i];
+  byHand.add(id);
+  mark([i], !state.item.read.has(id));
+}
+
+/**
+ * Mark what has been read among the comments on screen. On a clock rather
+ * than on scroll, because the last thing a reader does is stop.
+ */
+let sweepTimer = null;
+export function sweep() {
+  clearTimeout(sweepTimer);
+  sweepTimer = setTimeout(sweep, SWEEP_MS);
+  if (state.view !== 'item' || document.hidden) return;
+  const now = Date.now();
+  markRead([...visible].filter(([i, since]) => now - since >= DWELL_MS
+    && !rows[i].classList.contains('folded')
+    && rows[i].getBoundingClientRect().bottom <= innerHeight * READ_LINE).map(([i]) => i));
 }
 
 const topIndex = () => (visible.size ? Math.min(...visible.keys()) : -1);
@@ -125,7 +168,7 @@ function onScroll(entries) {
   const at = state.item.comments[topIndex()]?.id;
   if (at != null && at !== state.item.at) {
     state.item.at = at;
-    queueSave([], at);
+    queueSave({ at });
   }
 }
 
@@ -150,15 +193,25 @@ function goTo(i) {
 
 /** The Next button, and `n`. */
 export function readNext() {
-  const i = nextUnread(state.item.comments, state.item.read, topIndex());
+  const { comments, read, folded } = state.item;
+  const i = nextUnread(comments, settled(comments, read, folded), topIndex());
   if (i >= 0) goTo(i);
 }
 
-/** Folding a comment puts its whole subtree away: done with, so read. */
+/** Put a comment's text and replies away, or back. Says nothing about read. */
 function toggleFold(i) {
+  const { comments, folded } = state.item;
+  const { id } = comments[i];
+  const folding = !folded.has(id);
+  if (folding) folded.add(id); else folded.delete(id);
+  paintFold(i, folding);
+  queueSave({ folds: [[id, folding]] });
+  paintProgress();
+}
+
+function paintFold(i, folding) {
   const { comments } = state.item;
   const end = subtreeEnd(comments, i);
-  const folding = !rows[i].classList.contains('folded');
   rows[i].classList.toggle('folded', folding);
   const head = rows[i].firstChild;
   head.setAttribute('aria-expanded', String(!folding));
@@ -168,7 +221,6 @@ function toggleFold(i) {
     // Unfolding leaves the folds inside it as they were.
     if (!folding && rows[j].classList.contains('folded')) j = subtreeEnd(comments, j) - 1;
   }
-  if (folding) markRead([...Array(end - i).keys()].map((k) => i + k));
 }
 
 const KEPT_TAGS = new Set(['P', 'I', 'PRE', 'CODE', 'A']);
@@ -206,6 +258,11 @@ function renderComment(c, i) {
     head,
     el('div', { className: 'prose' }, c.text == null ? 'This comment was deleted.' : prose(c.text)),
   ]);
+  row.lastChild.addEventListener('click', (e) => {
+    // A link is a link, and selecting text to quote it is not a tap.
+    if (e.target.closest('a') || String(getSelection())) return;
+    toggleRead(i);
+  });
   row.classList.toggle('read', state.item.read.has(c.id));
   row.classList.toggle('top', c.depth === 0);
   row.style.setProperty('--depth', c.depth);
@@ -232,11 +289,13 @@ function renderHead(story) {
 function clear(message) {
   observer?.disconnect();
   visible.clear();
+  byHand.clear();
   rows = [];
-  Object.assign(state.item, { story: null, comments: [], read: new Set(), at: null, loadedAt: 0 });
+  Object.assign(state.item, { story: null, comments: [], read: new Set(), folded: new Set(), at: null, loadedAt: 0 });
   $('#item-head').replaceChildren();
   $('#item-list').replaceChildren();
   $('#item-note').textContent = message;
+  $('#item-fresh').hidden = true;
   paintProgress();
 }
 
@@ -261,26 +320,76 @@ async function open() {
     // A comment's id opens its thread, at that comment.
     const id = data.story.id;
     if (id !== asked) history.replaceState(null, '', `/item?id=${id}`);
-    Object.assign(t, {
-      id, story: data.story, comments: data.comments, read: new Set(data.reads.read), loadedAt: Date.now(),
-    });
-    for (const c of unsaved.get(id)?.read ?? []) t.read.add(c);
-    $('#item-note').textContent = data.stale
-      ? `Hacker News did not answer. This is the thread as it was ${ago(data.fetchedAt)}.`
-      : data.comments.length ? '' : 'Nobody has commented yet.';
-    renderHead(data.story);
-    rows = data.comments.map(renderComment);
-    $('#item-list').replaceChildren(...rows);
-    paintProgress();
-    const i = resumeAt(t.comments, t.read, id === asked ? data.reads.at : asked);
-    t.at = t.comments[i]?.id ?? null;
-    if (i > 0) goTo(i);
-    observer = new IntersectionObserver(onScroll, { rootMargin: `-${TOP_LINE}px 0px 0px 0px` });
-    for (const row of rows) observer.observe(row);
+    t.id = id;
+    draw(data, id === asked ? data.reads.at : asked, { reveal: id !== asked });
+    if (data.stale) refresh(id);
   } catch (err) {
     if (ticket === t.ticket) clear(err.message);
   }
 }
+
+/** Put a thread on the page, at comment `at`. */
+function draw(data, at, { reveal = false } = {}) {
+  const t = state.item;
+  observer?.disconnect();
+  visible.clear();
+  sweep();
+  newer = null;
+  $('#item-fresh').hidden = true;
+  Object.assign(t, {
+    story: data.story, comments: data.comments, read: new Set(data.reads.read),
+    folded: new Set(data.reads.folded), loadedAt: Date.now(),
+  });
+  const pending = unsaved.get(t.id);
+  for (const [c, read] of pending?.marks ?? []) if (read) t.read.add(c); else t.read.delete(c);
+  for (const [c, fold] of pending?.folds ?? []) if (fold) t.folded.add(c); else t.folded.delete(c);
+  $('#item-note').textContent = data.comments.length ? '' : 'Nobody has commented yet.';
+  renderHead(data.story);
+  rows = data.comments.map(renderComment);
+  $('#item-list').replaceChildren(...rows);
+  t.comments.forEach((c, i) => { if (t.folded.has(c.id)) paintFold(i, true); });
+  paintProgress();
+  let i = resumeAt(t.comments, t.read, at);
+  // Your place may since have been folded away on another device: open at the
+  // fold. A comment asked for by its id is unfolded instead, by goTo().
+  if (!reveal) while (rows[i]?.hidden) i--;
+  t.at = t.comments[i]?.id ?? null;
+  if (i > 0) goTo(i);
+  observer = new IntersectionObserver(onScroll, { rootMargin: `-${TOP_LINE}px 0px 0px 0px` });
+  for (const row of rows) observer.observe(row);
+}
+
+/** A later copy of the open thread, waiting to be asked for. */
+let newer = null;
+
+/**
+ * The page opened on a kept copy; ask HN for a newer one behind it. What
+ * comes back never moves the page by itself: it is offered, and drawn when
+ * you say so.
+ */
+async function refresh(id) {
+  const data = await api(`/api/thread?id=${id}&fresh=1`).catch(() => null);
+  const t = state.item;
+  if (t.story?.id !== id) return;
+  if (!data || data.stale) {
+    $('#item-note').textContent = 'Hacker News did not answer, so newer comments may be missing.';
+    return;
+  }
+  const have = new Set(t.comments.map((c) => c.id));
+  const added = data.comments.filter((c) => !have.has(c.id)).length;
+  if (!added) return;
+  newer = data;
+  $('#item-fresh').textContent = plural(added, 'new comment');
+  $('#item-fresh').hidden = false;
+}
+
+$('#item-fresh').addEventListener('click', () => {
+  const t = state.item;
+  if (newer?.story.id !== t.id) return;
+  // What this page knows is later than what the copy was sent with.
+  Object.assign(newer.reads, { read: [...t.read], folded: [...t.folded] });
+  draw(newer, t.at);
+});
 
 $('#item-next').addEventListener('click', readNext);
 

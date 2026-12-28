@@ -39,10 +39,10 @@ ignored) and **Newest**. A *min match* slider hides anything below a threshold;
 every row shows a match percentage, and **Why** lists the terms that moved it.
 
 **Comments** — the comment count on a story in Feed or Votes opens its thread
-in place. Comments you have scrolled past are dimmed and remembered on every
+in place. Comments dim as you read past them and are remembered on every
 device, and the thread reopens where you left it. **Next unread** (or `n`)
-jumps ahead; tapping a comment's name line folds it and its replies away as
-read. The address is Hacker News' own, `/item?id=`, so any thread opens by
+jumps ahead. Tap a comment to mark it read or unread by hand; tap its name
+line to fold it and its replies away. The address is Hacker News' own, `/item?id=`, so any thread opens by
 swapping the host.
 
 **Votes** — every verdict you have cast, newest first, one row per story with
@@ -302,8 +302,8 @@ request is user 1. Mailing a link instead of pasting it is not built; the
 | `GET`  | `/api/train` | training status: `running`, `pending`, `last` result, `lastError` |
 | `POST` | `/api/sync` | fetch stories in the background; `{ days }` or `{ from, to }`, plus `pagesPerDay`, `minPoints`. Answers `202` (`started` or `busy`) |
 | `GET`  | `/api/sync` | sync status: `running`, `progress`, `last` result, `lastError` |
-| `GET`  | `/api/thread?id=` | a comment thread in reading order, fetched from HN if the kept copy is over two minutes old, with your `reads` |
-| `POST` | `/api/reads` | `{ id, read, at? }` — comments you have read in a thread, added to what is there, and your place |
+| `GET`  | `/api/thread?id=` | a comment thread in reading order, with your `reads`. Answers with the kept copy at once if there is one; `stale` says it is over two minutes old, and `fresh=1` fetches a newer one |
+| `POST` | `/api/reads` | `{ id, read?, unread?, folded?, unfolded?, at? }` — what changed in a thread: lists of comment ids, and your place |
 | `GET`  | `/api/explain?id=` | per-feature contributions for one story |
 | `GET`  | `/api/stats` | corpus, votes, metrics, learned signals, and `user` (who is signed in) |
 | `POST` | `/api/me` | `{ displayName }` — set your own name |

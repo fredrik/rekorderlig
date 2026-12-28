@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextUnread, resumeAt, subtreeEnd } from '../public/reading.js';
+import { nextUnread, resumeAt, settled, subtreeEnd } from '../public/reading.js';
 
 const thread = [[1, 0], [2, 1], [3, 2], [4, 1], [5, 0]].map(([id, depth]) => ({ id, depth }));
 
@@ -17,6 +17,10 @@ test('next is the first unread below, then the first one above', () => {
   assert.equal(nextUnread(thread, new Set([1, 2, 3, 4, 5]), 0), -1);
   // The one you are standing on is not "next".
   assert.equal(nextUnread(thread, new Set([1, 2, 3, 4]), 4), -1);
+});
+
+test('a folded subtree is not somewhere to go', () => {
+  assert.deepEqual([...settled(thread, new Set([5]), new Set([2]))].sort(), [2, 3, 5]);
 });
 
 test('a thread reopens at the comment you left', () => {

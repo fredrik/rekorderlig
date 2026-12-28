@@ -208,7 +208,10 @@ fn opening_a_thread_keeps_it() {
     assert_eq!(thread["story"]["id"], 100);
     assert_eq!(thread["story"]["text"], "Well?");
     assert_eq!(thread["stale"], false);
-    assert_eq!(thread["reads"], json!({"read": [], "at": null}));
+    assert_eq!(
+        thread["reads"],
+        json!({"read": [], "folded": [], "at": null})
+    );
     let expected = vec![(102, 0), (101, 0), (103, 1), (106, 0), (107, 1)];
     assert_eq!(lines(&thread), expected);
 
@@ -225,10 +228,16 @@ fn opening_a_thread_keeps_it() {
     let (status, old) = get(base, "/api/thread?id=100");
     assert_eq!((status, &old["stale"]), (200, &json!(true)));
     assert_eq!(lines(&old), expected);
+    let refused = get(base, "/api/thread?id=100&fresh=1");
+    assert_eq!((refused.0, &refused.1["stale"]), (200, &json!(true)));
     assert_eq!(get(base, "/api/thread?id=999").0, 502);
 
-    // A comment gone from HN keeps its row and leaves the page.
+    // With HN back, an old copy is still answered as it is; `fresh` is what
+    // goes and asks.
     up.store(true, Ordering::SeqCst);
+    assert_eq!(get(base, "/api/thread?id=100").1["stale"], true);
+
+    // A comment gone from HN keeps its row and leaves the page.
     server
         .app
         .lock_db()
@@ -237,7 +246,9 @@ fn opening_a_thread_keeps_it() {
              VALUES (108, 100, 100, 'removed since', 1, 5)",
         )
         .unwrap();
-    assert_eq!(lines(&get(base, "/api/thread?id=100").1), expected);
+    let (_, renewed) = get(base, "/api/thread?id=100&fresh=1");
+    assert_eq!(renewed["stale"], false);
+    assert_eq!(lines(&renewed), expected);
     assert_eq!(count("SELECT COUNT(*) FROM comments"), 8);
 
     assert_eq!(get(base, "/api/thread?id=999").0, 404);
@@ -254,7 +265,9 @@ fn what_you_read_is_remembered() {
     // The other device: overlapping, and further along.
     assert_eq!(mark(json!({"id": 100, "read": [101, 103], "at": 103})), 200);
     // No place given leaves the place alone.
-    assert_eq!(mark(json!({"id": 100, "read": [107]})), 200);
+    assert_eq!(mark(json!({"id": 100, "read": [107, 105]})), 200);
+    // Marked unread by hand.
+    assert_eq!(mark(json!({"id": 100, "read": [], "unread": [105]})), 200);
 
     let reads = get(base, "/api/thread?id=100").1["reads"].clone();
     let mut read: Vec<i64> = rekorderlig::serde_json::from_value(reads["read"].clone()).unwrap();
@@ -262,8 +275,14 @@ fn what_you_read_is_remembered() {
     assert_eq!(read, vec![101, 102, 103, 107]);
     assert_eq!(reads["at"], 103);
 
+    // Folds are kept the same way, and separately from read.
+    assert_eq!(mark(json!({"id": 100, "folded": [101, 106]})), 200);
+    assert_eq!(mark(json!({"id": 100, "unfolded": [106]})), 200);
+    let reads = get(base, "/api/thread?id=100").1["reads"].clone();
+    assert_eq!(reads["folded"], json!([101]));
+    assert_eq!(reads["read"].as_array().unwrap().len(), 4);
+
     assert_eq!(mark(json!({"read": [1]})), 400);
-    assert_eq!(mark(json!({"id": 1})), 400);
     assert_eq!(mark(json!({"id": 1, "read": ["x"]})), 400);
     assert_eq!(mark(json!({"id": 1, "read": vec![1; 10_001]})), 400);
 }

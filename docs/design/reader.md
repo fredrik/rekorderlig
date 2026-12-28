@@ -7,11 +7,18 @@ are first guesses, worth changing once they have been lived with.
 
 ## What counts as read
 
-A comment is read once it has been on screen for a second and then gone over
-the top. A flick to the bottom therefore reads nothing. The last screenful
-can never be scrolled past, so resting at the end of the thread reads it.
-Folding a comment reads its whole subtree: putting it away is being done with
-it. Nothing marks a comment unread again.
+A comment is read once it has been on screen for a second and its end has
+come up to the middle of the screen, so it dims in view, just behind where
+you are reading. The first version waited until it had left the top, which
+worked and could not be seen working. A flick to the bottom reads nothing.
+The last screenful may never reach the middle, so resting at the end of the
+thread reads it.
+
+Tapping a comment's text toggles read and unread, and scrolling does not
+overrule a mark made by hand while the thread is open. Folding (the name line)
+only puts text away; it used to mark the subtree read, which was not wanted.
+Folds are remembered between visits like read marks are, and **Next unread**
+passes over what is folded.
 
 Your place is the comment at the top of the screen, not a scroll offset,
 because replies arrive above it and HN reorders the thread between visits.
@@ -29,17 +36,21 @@ the thread, for voting and replying.
   opened, for reading now and analysis later. Only opened threads: nothing
   fetches comments for the corpus. A thread's story is not put in `stories`,
   where a row is something to be scored and dealt.
-- `comment_reads` is one row per user and thread. Writes are a union, so two
-  devices never undo each other; the place is the last writer's.
+- `comment_reads` is one row per user and thread. Writes are changes, not
+  replacements, so two devices never undo each other; the place is the last writer's.
 - A comment that disappears from HN keeps its row under the `fetched_at` of
   the last fetch that had it, and is no longer shown.
 
 ## Fetching
 
-Opening a thread fetches it, inside the request, unless the kept copy is
-under two minutes old. This is the one place the app fetches for a reader. It
-uses `HttpFetcher::impatient()` (one attempt, eight seconds) with the
-database lock released, and falls back to the kept copy, saying how old it is.
+A thread already kept is shown at once, however old. If the copy is over two
+minutes old the page asks again behind itself (`fresh=1`), and new comments
+are offered as a button rather than inserted, so the page never moves under a
+reader. Algolia takes about three seconds over a 1,300-comment thread, and
+waiting for that on every return is what made reopening one slow.
+
+Only a first opening waits for HN. It uses `HttpFetcher::impatient()` (one
+attempt, fifteen seconds) with the database lock released.
 
 Algolia gives the whole tree in one request but orders siblings by id. HN's
 ranking of the top level comes from a second request to the item API; replies
@@ -49,3 +60,13 @@ Algolia's index lost cannot be opened.
 The text is a stranger's HTML. It is stored as HN wrote it and rebuilt in the
 browser from an allowlist of five tags (`prose()`), never assigned to
 `innerHTML`.
+
+## Not built: comments from the hourly sync
+
+The intention is for ingestion to fetch comments too, for analysis and so
+that a first opening is as quick as a return. `fetch_thread()` and
+`save_thread()` need nothing from a request and are the pieces to call.
+To decide then: which stories (a floor on comments, or the top of the feed),
+how often a thread is fetched again, how to pace a few seconds per large
+thread, and what it does to the size of the database and the preview dump
+(427 comments took 312 kB).

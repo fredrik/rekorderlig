@@ -9,6 +9,15 @@ export function subtreeEnd(comments, i) {
   return end;
 }
 
+/** What there is no need to go to: read, or put away under a fold. */
+export function settled(comments, read, folded) {
+  const done = new Set(read);
+  comments.forEach((c, i) => {
+    if (folded.has(c.id)) for (const under of comments.slice(i, subtreeEnd(comments, i))) done.add(under.id);
+  });
+  return done;
+}
+
 /**
  * The next comment you have not read after index `from`, or the first one
  * anywhere when the rest is done: new replies land above your place too.

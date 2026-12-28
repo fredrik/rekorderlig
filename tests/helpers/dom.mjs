@@ -188,6 +188,8 @@ export async function mount({
   globalThis.localStorage = { getItem: () => null, setItem() {} };
   globalThis.matchMedia = () => ({ matches: false });
   globalThis.scrollY = 0;
+  globalThis.innerHeight = 800;
+  globalThis.getSelection = () => '';
   globalThis.scrollTo = (_x, y) => { globalThis.scrollY = y; };
   // Observers are kept so a test can say what came on and off the screen.
   globalThis.observers = [];

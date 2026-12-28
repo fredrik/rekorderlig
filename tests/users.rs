@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use common::{seed, story, FakeSource, TempDb};
 use rekorderlig::db::{
-    comment_reads, create_user, mark_comments_read, record_vote, CommentReads, Db, User,
+    comment_reads, create_user, record_vote, save_reads, CommentReads, Db, ReadChanges, User,
     SCHEMA_LOCK,
 };
 use rekorderlig::model::FitOptions;
@@ -152,9 +152,14 @@ fn one_users_skip_hides_nothing_from_anyone_elses_deck() {
 #[test]
 fn what_you_have_read_is_yours() {
     let (conn, _cache, bob, _db) = two_users("users-reads");
-    mark_comments_read(&conn, User(1), 7, &[70, 71], Some(71));
+    let read = |ids: &[i64]| ReadChanges {
+        read: ids.to_vec(),
+        at: ids.last().copied(),
+        ..Default::default()
+    };
+    save_reads(&conn, User(1), 7, &read(&[70, 71]));
     assert_eq!(comment_reads(&conn, bob, 7), CommentReads::default());
-    mark_comments_read(&conn, bob, 7, &[72], Some(72));
+    save_reads(&conn, bob, 7, &read(&[72]));
     assert_eq!(comment_reads(&conn, User(1), 7).at, Some(71));
     assert_eq!(comment_reads(&conn, bob, 7).read, vec![72]);
 }

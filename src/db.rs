@@ -35,7 +35,7 @@ use crate::dates::now_seconds;
 
 /// Which shape of the schema this binary expects. Bumped with every entry
 /// added to `MIGRATIONS`; a database ahead of it is refused at boot.
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 /// The users table as migration 1 created it, frozen: a migration is never
 /// edited, and this is the shape migration 2 starts from. The fresh path uses
@@ -422,6 +422,7 @@ CREATE TABLE IF NOT EXISTS comment_reads (
   last_id    BIGINT,                     -- the comment at the top of the screen
   updated_at BIGINT   NOT NULL,
   user_id    BIGINT   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folded_ids BIGINT[] NOT NULL DEFAULT '{}', -- comments whose replies are put away
   PRIMARY KEY (user_id, story_id)
 );
 
@@ -449,6 +450,7 @@ fn migrations() -> Vec<String> {
         MIGRATION_3.to_string(),
         MIGRATION_4.to_string(),
         MIGRATION_5.to_string(),
+        MIGRATION_6.to_string(),
     ]
 }
 
@@ -615,6 +617,11 @@ CREATE TABLE comment_reads (
   user_id    BIGINT   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (user_id, story_id)
 );
+";
+
+/// 6 → 7: the reader remembers folds too. `docs/design/reader.md`.
+const MIGRATION_6: &str = "
+ALTER TABLE comment_reads ADD COLUMN folded_ids BIGINT[] NOT NULL DEFAULT '{}';
 ";
 
 /// One arbitrary constant, shared by every process that opens the database.
@@ -1688,44 +1695,72 @@ pub fn delete_vote(db: &Db, user: User, story_id: i64) {
     .expect("delete prediction");
 }
 
-/// How far a user has read in one thread: the comments they are done with, and
-/// the one that was at the top of the screen when they left.
+/// How far a user has read in one thread: the comments they are done with,
+/// the ones they folded, and the one at the top of the screen when they left.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct CommentReads {
     pub read: Vec<i64>,
+    pub folded: Vec<i64>,
     pub at: Option<i64>,
 }
 
 pub fn comment_reads(db: &Db, user: User, story_id: i64) -> CommentReads {
     db.query_opt(
-        "SELECT read_ids, last_id FROM comment_reads WHERE user_id = $1 AND story_id = $2",
+        "SELECT read_ids, folded_ids, last_id FROM comment_reads
+         WHERE user_id = $1 AND story_id = $2",
         &[&user, &story_id],
     )
     .expect("comment_reads")
     .map(|r| CommentReads {
         read: r.get(0),
-        at: r.get(1),
+        folded: r.get(1),
+        at: r.get(2),
     })
     .unwrap_or_default()
 }
 
-/// Add to what a user has read. Always a union, never a replacement: a phone
-/// and a laptop with the same thread open each send only what they saw, and
-/// neither may take back what the other did. The place is last-writer-wins,
-/// except that a write without one leaves it alone.
-pub fn mark_comments_read(db: &Db, user: User, story_id: i64, read: &[i64], at: Option<i64>) {
+/// What happened in a thread since the reader last said so.
+#[derive(Debug, Clone, Default)]
+pub struct ReadChanges {
+    pub read: Vec<i64>,
+    pub unread: Vec<i64>,
+    pub folded: Vec<i64>,
+    pub unfolded: Vec<i64>,
+    pub at: Option<i64>,
+}
+
+/// Always a change, never a replacement: a phone and a laptop with the same
+/// thread open each send only what happened there, and neither may take back
+/// what the other did. The place is last-writer-wins, except that a write
+/// without one leaves it alone.
+pub fn save_reads(db: &Db, user: User, story_id: i64, c: &ReadChanges) {
     db.execute(
-        "INSERT INTO comment_reads (user_id, story_id, read_ids, last_id, updated_at)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO comment_reads
+           (user_id, story_id, read_ids, folded_ids, last_id, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT(user_id, story_id) DO UPDATE SET
            read_ids = ARRAY(
-             SELECT unnest(comment_reads.read_ids) UNION SELECT unnest(excluded.read_ids)
+             (SELECT unnest(comment_reads.read_ids) UNION SELECT unnest(excluded.read_ids))
+             EXCEPT SELECT unnest($7::bigint[])
+           ),
+           folded_ids = ARRAY(
+             (SELECT unnest(comment_reads.folded_ids) UNION SELECT unnest(excluded.folded_ids))
+             EXCEPT SELECT unnest($8::bigint[])
            ),
            last_id = COALESCE(excluded.last_id, comment_reads.last_id),
            updated_at = excluded.updated_at",
-        &[&user, &story_id, &read, &at, &now_seconds()],
+        &[
+            &user,
+            &story_id,
+            &c.read,
+            &c.folded,
+            &c.at,
+            &now_seconds(),
+            &c.unread,
+            &c.unfolded,
+        ],
     )
-    .expect("mark_comments_read");
+    .expect("save_reads");
 }
 
 #[derive(Debug, Clone, Serialize)]

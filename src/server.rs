@@ -41,10 +41,10 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use crate::dates::{iso_now, now_seconds};
 use crate::db::{
     comment_reads, create_invite, create_login_link, create_session, create_user, delete_session,
-    delete_vote, get_user, import_vote, list_invites, list_invites_by, list_users,
-    mark_comments_read, open_db, outstanding_invites, peek_invite, peek_login_link, redeem_invite,
-    redeem_login_link, revoke_invite, session_user, set_display_name, upsert_story, vote_counts,
-    Db, Story, User, UserError, SESSION_TTL_SECS, STORY_SELECT,
+    delete_vote, get_user, import_vote, list_invites, list_invites_by, list_users, open_db,
+    outstanding_invites, peek_invite, peek_login_link, redeem_invite, redeem_login_link,
+    revoke_invite, save_reads, session_user, set_display_name, upsert_story, vote_counts, Db,
+    ReadChanges, Story, User, UserError, SESSION_TTL_SECS, STORY_SELECT,
 };
 use crate::hn::fetch_story;
 use crate::http_client::{Fetch, HttpFetcher};
@@ -548,8 +548,8 @@ const APP_PATHS: [&str; 8] = [
     "/", "/train", "/explore", "/feed", "/brain", "/votes", "/onboard", "/item",
 ];
 
-/// The most comments one request may mark. Past any real thread, so folding
-/// the largest subtree fits, and a runaway client does not.
+/// The most comments one request may mark: past any real thread, short of a
+/// runaway client.
 const READS_MAX: usize = 10_000;
 
 /// Resolve a request path inside the public directory. Segments are folded the
@@ -1173,9 +1173,12 @@ fn route(
         }
 
         // The comments reader (docs/design/reader.md): a thread, and how far
-        // into it the caller got. Opening one is what fetches it, with the
-        // connection released while HN answers (issue #115). A thread HN will
-        // not give us right now is served as it was last kept, and says so.
+        // into it the caller got. A thread already kept is answered at once,
+        // however old, and `stale` tells the reader to ask again with
+        // `fresh=1` behind the page: HN takes seconds over a large thread.
+        // Only that, and a first opening, waits for HN, with the connection
+        // released meanwhile (issue #115). `stale` on a `fresh=1` answer
+        // means HN could not be reached.
         ("GET", "/api/thread") => {
             let id = num_i(params, "id", -1);
             if id <= 0 {
@@ -1186,31 +1189,27 @@ fn route(
                 let known = thread_of(&db, id).unwrap_or(id);
                 (known, load_thread(&db, known))
             };
-            let mut stale = false;
             let thread = match kept {
-                Some(kept) if is_fresh(&kept) => kept,
+                Some(kept) if is_fresh(&kept) || !flag(params, "fresh") => kept,
                 kept => match fetch_thread(app.reader_fetch.as_ref(), known) {
                     Ok(Some(fetched)) => {
                         let db = app.lock_db();
                         save_thread(&db, &fetched, now_seconds());
                         load_thread(&db, fetched.head.id).expect("saved thread")
                     }
-                    failed => {
-                        stale = true;
-                        kept.ok_or_else(|| match failed {
-                            Ok(_) => http_error(404, "Hacker News has no thread by that id."),
-                            Err(e) => {
-                                eprintln!("[thread {id}] {e}");
-                                http_error(502, "Hacker News did not answer. Try again.")
-                            }
-                        })?
-                    }
+                    failed => kept.ok_or_else(|| match failed {
+                        Ok(_) => http_error(404, "Hacker News has no thread by that id."),
+                        Err(e) => {
+                            eprintln!("[thread {id}] {e}");
+                            http_error(502, "Hacker News did not answer. Try again.")
+                        }
+                    })?,
                 },
             };
             let reads = comment_reads(&app.lock_db(), user, thread.story.id);
             let mut answer = json!(thread);
             answer["reads"] = json!(reads);
-            answer["stale"] = json!(stale);
+            answer["stale"] = json!(!is_fresh(&thread));
             Ok((200, answer))
         }
 
@@ -1218,14 +1217,23 @@ fn route(
             let body = read_body(request, 200_000)?;
             let positive = |v: Option<&Value>| json_int(v).filter(|id| *id > 0);
             let id = positive(body.get("id")).ok_or_else(|| http_error(400, "id required"))?;
-            let read: Vec<i64> = body
-                .get("read")
-                .and_then(Value::as_array)
-                .filter(|ids| ids.len() <= READS_MAX)
-                .and_then(|ids| ids.iter().map(|v| positive(Some(v))).collect())
-                .ok_or_else(|| http_error(400, "read must be a list of comment ids"))?;
-            let db = app.lock_db();
-            mark_comments_read(&db, user, id, &read, positive(body.get("at")));
+            let ids = |key: &str| -> Result<Vec<i64>, HttpError> {
+                let Some(list) = body.get(key) else {
+                    return Ok(Vec::new());
+                };
+                list.as_array()
+                    .filter(|ids| ids.len() <= READS_MAX)
+                    .and_then(|ids| ids.iter().map(|v| positive(Some(v))).collect())
+                    .ok_or_else(|| http_error(400, format!("{key} must be a list of comment ids")))
+            };
+            let changes = ReadChanges {
+                read: ids("read")?,
+                unread: ids("unread")?,
+                folded: ids("folded")?,
+                unfolded: ids("unfolded")?,
+                at: positive(body.get("at")),
+            };
+            save_reads(&app.lock_db(), user, id, &changes);
             Ok((200, json!({"ok": true})))
         }
 
