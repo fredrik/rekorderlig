@@ -351,6 +351,12 @@ for a story that is merely missing is a judgement to keep. Then
 `pg_amcheck --heapallindexed` as the superuser, to know the rest of the
 heap is sound. Deleting orphans is for stories HN itself no longer has.
 
+That check leaves the `amcheck` extension installed in production, and the
+seed once died on it: `preview_admin` is no superuser, so its `CREATE
+EXTENSION` was refused and the restore rolled back to an empty preview. The
+dump therefore leaves every extension out (`--exclude-extension='*'`). The app
+uses none; the day it needs one, the seed has to let that one through.
+
 A preview is a copy of production, so two things are taken out of the copy
 before it serves anyone: `users.email` (the one personal column) and the
 credential tables (`sessions`, `login_links` — hashes of production's
