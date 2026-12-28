@@ -4,7 +4,7 @@
 import { register } from './registry.js';
 import { refreshStats, renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
-import { ago, plural } from './format.js';
+import { ago, plural, storyLink } from './format.js';
 import { needMore, showReveal } from './reveal.js';
 import { state } from './state.js';
 import { setTrainStatus } from './status.js';
@@ -59,13 +59,12 @@ function renderExploreCard() {
   const card = el('div', { className: 'card trainer-card' }, [
     el('a', {
       className: 'trainer-title',
-      href: story.url ?? `https://news.ycombinator.com/item?id=${story.id}`,
-      target: '_blank', rel: 'noreferrer',
+      ...storyLink(story),
     }, story.title),
     el('div', { className: 'trainer-meta' }, [
       el('span', { className: 'domain' }, story.domain ?? 'news.ycombinator.com'),
       el('span', {}, plural(story.points, 'point')),
-      el('span', {}, plural(story.num_comments, 'comment')),
+      el('a', { href: `/item?id=${story.id}` }, plural(story.num_comments, 'comment')),
       el('span', {}, ago(story.created_at)),
       // At the end of the meta line, so the tier costs no height of its own.
       el('span', { className: `tier-chip ${story.tier}` }, TIER_LABELS[story.tier] ?? ''),

@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pct, plural, ago, scoreColor } from '../public/format.js';
+import { pct, plural, ago, scoreColor, readerHref, storyLink } from '../public/format.js';
 
 test('a score is never printed as certainty', () => {
   // The model is a guess, not an oracle: 0% and 100% are claims it cannot make,
@@ -45,4 +45,17 @@ test('a score at the midpoint is drawn as no opinion', () => {
   // it must fade to the same neutral rather than step from green to red.
   assert.match(scoreColor(0.5), /var\(--up\) 0%/);
   assert.match(scoreColor(0.4999), /var\(--down\) 0%/);
+});
+
+test('a Hacker News thread opens in our reader, and nothing else does', () => {
+  const hn = 'https://news.ycombinator.com';
+  assert.equal(readerHref(`${hn}/item?id=5`), '/item?id=5');
+  assert.equal(readerHref('http://news.ycombinator.com/item?id=5'), '/item?id=5');
+  assert.equal(readerHref(`${hn}/item?p=2&id=5`), '/item?id=5');
+  assert.equal(readerHref(`${hn}/item?id=5#77`), '/item?id=77', 'the comment, not its thread');
+  for (const other of [`${hn}/user?id=pg`, `${hn}/item`, 'https://x.dev/?u=https://news.ycombinator.com/item?id=5']) {
+    assert.equal(readerHref(other), other);
+  }
+  assert.deepEqual(storyLink({ id: 5, url: null }), { href: '/item?id=5' });
+  assert.equal(storyLink({ id: 5, url: 'https://x.dev/a' }).target, '_blank');
 });

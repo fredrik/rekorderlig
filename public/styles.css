@@ -527,7 +527,7 @@ li.story.voted-skip { border-left-color: var(--faint); }
 .prose { font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; }
 #item-head { padding: 6px 0 14px; }
 .item-title { font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; text-decoration: none; overflow-wrap: anywhere; }
-.item-title:hover { color: var(--accent); }
+a.item-title:hover { color: var(--accent); }
 #item-head .prose { margin-top: 12px; }
 ol.comments { list-style: none; margin: 0; padding: 0; }
 /* The indent stops growing at eight levels: past that a phone has no column

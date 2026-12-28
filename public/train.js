@@ -5,7 +5,7 @@
 import { register } from './registry.js';
 import { refreshStats, renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
-import { pct, plural } from './format.js';
+import { pct, plural, storyLink } from './format.js';
 import { needMore, showReveal } from './reveal.js';
 import { state } from './state.js';
 import { setTrainStatus } from './status.js';
@@ -207,8 +207,7 @@ function renderCard() {
   const card = el('div', { className: 'card trainer-card' }, [
     el('a', {
       className: 'trainer-title',
-      href: story.url ?? `https://news.ycombinator.com/item?id=${story.id}`,
-      target: '_blank', rel: 'noreferrer',
+      ...storyLink(story),
     }, story.title),
     // Title and domain only, because those are the only things on this card the
     // model can see. featurize() reads title words, bigrams, style, domain, tld

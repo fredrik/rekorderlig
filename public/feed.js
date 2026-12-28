@@ -6,7 +6,7 @@ import { register } from './registry.js';
 import { refreshStats } from './chrome.js';
 import { $, api, el, icon } from './dom.js';
 import { FEED_DEFAULTS, feedParams, readFeedParams } from './feed-params.js';
-import { ago, pct, plural, scoreColor } from './format.js';
+import { ago, pct, plural, scoreColor, storyLink } from './format.js';
 import { showView, urlFor } from './router.js';
 import { state } from './state.js';
 import { setListNote } from './status.js';
@@ -90,8 +90,7 @@ function renderStory(story) {
 
   const title = el('a', {
     className: 'story-title',
-    href: story.url ?? `https://news.ycombinator.com/item?id=${story.id}`,
-    target: '_blank', rel: 'noreferrer',
+    ...storyLink(story),
   }, [story.title, ' ', el('span', { className: 'dom' }, story.domain ? `(${story.domain})` : '')]);
 
   const whyBtn = el('button', { type: 'button' }, 'Why');

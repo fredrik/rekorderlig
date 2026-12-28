@@ -16,6 +16,13 @@ it. Nothing marks a comment unread again.
 Your place is the comment at the top of the screen, not a scroll offset,
 because replies arrive above it and HN reorders the thread between visits.
 
+## Links to Hacker News
+
+Every link to an HN thread or comment opens here instead: a text post's
+title in any list, and links people write in comments (`readerHref()`). The
+one way out to news.ycombinator.com is "Original on Hacker News" at the top of
+the thread, for voting and replying.
+
 ## What is kept
 
 - `threads` and `comments` are shared and hold every thread somebody has

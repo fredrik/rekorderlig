@@ -6,7 +6,7 @@
 import { register } from './registry.js';
 import { renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
-import { ago, plural } from './format.js';
+import { ago, plural, readerHref } from './format.js';
 import { nextUnread, resumeAt, subtreeEnd } from './reading.js';
 import { state } from './state.js';
 
@@ -185,7 +185,8 @@ function prose(html) {
     const node = KEPT_TAGS.has(n.tagName)
       ? document.createElement(n.tagName) : document.createDocumentFragment();
     if (n.tagName === 'A' && /^https?:/i.test(n.getAttribute('href') ?? '')) {
-      Object.assign(node, { href: n.getAttribute('href'), target: '_blank', rel: 'noreferrer' });
+      const href = readerHref(n.getAttribute('href'));
+      Object.assign(node, href.startsWith('/') ? { href } : { href, target: '_blank', rel: 'noreferrer' });
     }
     node.append(...copy(n));
     return node;
@@ -214,12 +215,15 @@ function renderComment(c, i) {
 function renderHead(story) {
   const hn = `https://news.ycombinator.com/item?id=${story.id}`;
   $('#item-head').replaceChildren(
-    el('a', { className: 'item-title', href: story.url ?? hn, target: '_blank', rel: 'noreferrer' }, story.title),
+    // A text post is this page, so its title leads nowhere else.
+    story.url
+      ? el('a', { className: 'item-title', href: story.url, target: '_blank', rel: 'noreferrer' }, story.title)
+      : el('span', { className: 'item-title' }, story.title),
     el('div', { className: 'story-sub' }, [
       el('span', {}, plural(story.points, 'point')),
       el('span', {}, `by ${story.author ?? 'nobody'}`),
       el('span', {}, ago(story.created_at)),
-      el('a', { href: hn, target: '_blank', rel: 'noreferrer' }, 'On Hacker News'),
+      el('a', { href: hn, target: '_blank', rel: 'noreferrer' }, 'Original on Hacker News'),
     ]),
     ...(story.text ? [el('div', { className: 'prose' }, prose(story.text))] : []),
   );
