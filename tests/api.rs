@@ -210,7 +210,7 @@ fn opening_a_thread_keeps_it() {
     assert_eq!(thread["stale"], false);
     assert_eq!(
         thread["reads"],
-        json!({"read": [], "folded": [], "at": null})
+        json!({"read": [], "folded": [], "ignored": [], "at": null})
     );
     let expected = vec![(102, 0), (101, 0), (103, 1), (106, 0), (107, 1)];
     assert_eq!(lines(&thread), expected);
@@ -281,6 +281,11 @@ fn what_you_read_is_remembered() {
     let reads = get(base, "/api/thread?id=100").1["reads"].clone();
     assert_eq!(reads["folded"], json!([101]));
     assert_eq!(reads["read"].as_array().unwrap().len(), 4);
+    assert_eq!(mark(json!({"id": 100, "ignored": [103, 105]})), 200);
+    assert_eq!(mark(json!({"id": 100, "unignored": [105]})), 200);
+    let reads = get(base, "/api/thread?id=100").1["reads"].clone();
+    assert_eq!(reads["ignored"], json!([103]));
+    assert_eq!(reads["folded"], json!([101]), "ignoring is not folding");
 
     assert_eq!(mark(json!({"read": [1]})), 400);
     assert_eq!(mark(json!({"id": 1, "read": ["x"]})), 400);

@@ -25,6 +25,7 @@ const isRead = () => rows().filter((r) => r.classList.contains('read')).map((r) 
 const screen = (i, isIntersecting, bottom = 0, height = 40) => globalThis.observers.at(-1).fn([
   { target: rows()[i], isIntersecting, boundingClientRect: { bottom, height } },
 ]);
+const fold = (i) => rows()[i].firstChild.firstChild.fire('click');
 let now = Date.now();
 Date.now = () => now;
 
@@ -98,11 +99,11 @@ test('a tap toggles read, and a comment marked unread is read again in its own t
 
 test('folding puts replies away and leaves read alone', () => {
   const before = isRead();
-  rows()[2].firstChild.fire('click');
+  fold(2);
   assert.equal(rows()[3].hidden, true);
   assert.equal(rows()[4].hidden, false, 'the fold ran into the next thread');
   assert.ok(state.item.folded.has(3));
-  rows()[2].firstChild.fire('click');
+  fold(2);
   assert.equal(rows()[3].hidden, false);
   assert.deepEqual(isRead(), before);
 });
@@ -111,14 +112,14 @@ test('what a fold put away is not read by time or by scrolling past', async () =
   const before = isRead();
   for (const i of [2, 3]) { state.item.read.delete(state.item.comments[i].id); rows()[i].classList.toggle('read', false); }
   const unread = isRead();
-  rows()[2].firstChild.fire('click');
+  fold(2);
   screen(2, true);
   screen(3, true);
   await sit(20);
   screen(2, false);
   screen(3, false);
   assert.deepEqual(isRead(), unread);
-  rows()[2].firstChild.fire('click');
+  fold(2);
   for (const i of [2, 3]) { state.item.read.add(state.item.comments[i].id); rows()[i].classList.toggle('read', true); }
   assert.deepEqual(isRead(), before);
 });
@@ -153,12 +154,12 @@ test('a newer copy is offered, and drawn only when asked for', async () => {
 test('what was read is sent, in one batch, with the place', async () => {
   await new Promise((r) => { const t = setInterval(() => { if (app.urls('/api/reads').length) { clearInterval(t); r(); } }, 50); });
   const [sent, ...more] = app.requests.filter((r) => r.url === '/api/reads');
-  assert.deepEqual(sent.body, { id: 100, read: [3, 4], unread: [1], folded: [], unfolded: [3], at: 4 });
+  assert.deepEqual(sent.body, { id: 100, read: [3, 4], unread: [1], folded: [], unfolded: [3], ignored: [], unignored: [], at: 4 });
   assert.equal(more.length, 0);
 });
 
 test('a screenful is read one comment at a time, and n skips none of it', async () => {
-  const { readNext, toggleDebug } = await app.load('item.js');
+  const { itemKeys: { n: readNext, d: toggleDebug } } = await app.load('item.js');
   const { navigate } = await app.load('router.js');
   const t = { ...thread, story: { ...thread.story, id: 200 },
     comments: [comment(21, 0), comment(22, 0), comment(23, 1), comment(24, 1), comment(25, 0)],
@@ -197,4 +198,78 @@ test('a tap on a rail still fading confirms it, since it still looks unread', ()
   assert.ok(isRead().includes(25), 'the tap took back what the clock had just read');
   tap();
   assert.ok(!isRead().includes(25), 'a second tap is a toggle');
+});
+
+/** Open a small tree: 31 > 32 > 33, 34 beside 32, and another branch at 35. */
+async function openTree(id, reads = {}) {
+  const { navigate } = await app.load('router.js');
+  const t = { ...thread, story: { ...thread.story, id },
+    comments: [comment(31, 0), comment(32, 1), comment(33, 2), comment(34, 1), comment(35, 0)],
+    reads: { read: [], folded: [], ignored: [], at: null, ...reads } };
+  Object.defineProperty(routes, 'GET /api/thread', { get: () => t });
+  navigate(`/item?id=${id}`);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  return (await app.load('item.js')).itemKeys;
+}
+const hidden = () => rows().filter((r) => r.hidden).map((r) => state.item.comments[r.dataset.index].id);
+const line = (i) => rows()[i].firstChild.children[4].textContent;
+
+test('not interested closes a comment for good, and said again it widens', async () => {
+  const keys = await openTree(300);
+  screen(2, true); // 33 is at the top of the screen
+  keys.x();
+  assert.deepEqual([...state.item.ignored], [33]);
+  assert.equal(app.text('#item-next'), 'Next unread · 4');
+  keys.x();
+  assert.deepEqual([...state.item.ignored], [32], 'it did not widen, or left the first one behind');
+  assert.deepEqual(hidden(), [33]);
+  assert.equal(line(1), '1 reply, not interested');
+  assert.equal(app.text('#item-next'), 'Next unread · 3');
+  fold(1);
+  assert.deepEqual([...state.item.ignored], []);
+  assert.deepEqual(hidden(), [], 'opening it again did not show everything');
+});
+
+test('a fold keeps its unread, and Next goes there last', async () => {
+  const keys = await openTree(301, { read: [31, 35], folded: [31] });
+  assert.equal(line(0), '3 replies, 3 unread');
+  assert.ok(rows()[0].classList.contains('unread-under'));
+  assert.equal(app.text('#item-next'), 'Next unread · 3');
+  state.item.read.delete(35);
+  screen(0, true);
+  keys.n();
+  assert.equal(globalThis.scrolledTo, rows()[4], 'went into a fold with something open left to read');
+  state.item.read.add(35);
+  keys.n();
+  assert.equal(globalThis.scrolledTo, rows()[1]);
+  assert.deepEqual(hidden(), []);
+});
+
+test('replies that come later under an ignored comment are never unread', async () => {
+  await openTree(302, { read: [31, 34, 35], ignored: [32] });
+  assert.equal(app.node('#item-next').hidden, true);
+  assert.deepEqual(hidden(), [33]);
+});
+
+test('peeking shows the parent in place, then climbs', async () => {
+  const keys = await openTree(303);
+  screen(2, true);
+  const card = () => rows()[2].children.find((c) => c.className === 'peek')?.children[0].children[0].textContent;
+  const before = globalThis.scrolledTo;
+  keys.p();
+  assert.equal(card(), 'u32');
+  keys.p();
+  assert.equal(card(), 'u31');
+  keys.p();
+  assert.equal(card(), undefined, 'there is nothing above a top-level comment');
+  assert.equal(globalThis.scrolledTo, before, 'the page moved');
+});
+
+test('j and k go from branch to branch', async () => {
+  const keys = await openTree(304);
+  screen(2, true);
+  keys.k();
+  assert.equal(globalThis.scrolledTo, rows()[0], 'k goes to the top of the branch first');
+  keys.j();
+  assert.equal(globalThis.scrolledTo, rows()[4]);
 });

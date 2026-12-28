@@ -9,11 +9,24 @@ export function subtreeEnd(comments, i) {
   return end;
 }
 
-/** What there is no need to go to: read, or put away under a fold. */
-export function settled(comments, read, folded) {
+/** The comment that `i` answers; -1 for a top-level one, which answers the story. */
+export function parentOf(comments, i) {
+  let p = i - 1;
+  while (p >= 0 && comments[p].depth >= comments[i].depth) p--;
+  return p;
+}
+
+/** The top-level comment of the branch `i` is in. */
+export function branchOf(comments, i) {
+  while (i > 0 && comments[i].depth > 0) i--;
+  return i;
+}
+
+/** What is done with: read, or somewhere under a comment in `closed`. */
+export function settled(comments, read, closed) {
   const done = new Set(read);
   comments.forEach((c, i) => {
-    if (folded.has(c.id)) for (const under of comments.slice(i, subtreeEnd(comments, i))) done.add(under.id);
+    if (closed.has(c.id)) for (const under of comments.slice(i, subtreeEnd(comments, i))) done.add(under.id);
   });
   return done;
 }

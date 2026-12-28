@@ -35,7 +35,7 @@ use crate::dates::now_seconds;
 
 /// Which shape of the schema this binary expects. Bumped with every entry
 /// added to `MIGRATIONS`; a database ahead of it is refused at boot.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// The users table as migration 1 created it, frozen: a migration is never
 /// edited, and this is the shape migration 2 starts from. The fresh path uses
@@ -423,6 +423,7 @@ CREATE TABLE IF NOT EXISTS comment_reads (
   updated_at BIGINT   NOT NULL,
   user_id    BIGINT   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   folded_ids BIGINT[] NOT NULL DEFAULT '{}', -- comments whose replies are put away
+  ignored_ids BIGINT[] NOT NULL DEFAULT '{}', -- the same, and later replies too
   PRIMARY KEY (user_id, story_id)
 );
 
@@ -451,6 +452,7 @@ fn migrations() -> Vec<String> {
         MIGRATION_4.to_string(),
         MIGRATION_5.to_string(),
         MIGRATION_6.to_string(),
+        MIGRATION_7.to_string(),
     ]
 }
 
@@ -622,6 +624,11 @@ CREATE TABLE comment_reads (
 /// 6 → 7: the reader remembers folds too. `docs/design/reader.md`.
 const MIGRATION_6: &str = "
 ALTER TABLE comment_reads ADD COLUMN folded_ids BIGINT[] NOT NULL DEFAULT '{}';
+";
+
+/// 7 → 8: and what you were not interested in. `docs/design/reader.md`.
+const MIGRATION_7: &str = "
+ALTER TABLE comment_reads ADD COLUMN ignored_ids BIGINT[] NOT NULL DEFAULT '{}';
 ";
 
 /// One arbitrary constant, shared by every process that opens the database.
@@ -1696,17 +1703,18 @@ pub fn delete_vote(db: &Db, user: User, story_id: i64) {
 }
 
 /// How far a user has read in one thread: the comments they are done with,
-/// the ones they folded, and the one at the top of the screen when they left.
+/// the ones they folded or were not interested in, and the one at the top of the screen when they left.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct CommentReads {
     pub read: Vec<i64>,
     pub folded: Vec<i64>,
+    pub ignored: Vec<i64>,
     pub at: Option<i64>,
 }
 
 pub fn comment_reads(db: &Db, user: User, story_id: i64) -> CommentReads {
     db.query_opt(
-        "SELECT read_ids, folded_ids, last_id FROM comment_reads
+        "SELECT read_ids, folded_ids, ignored_ids, last_id FROM comment_reads
          WHERE user_id = $1 AND story_id = $2",
         &[&user, &story_id],
     )
@@ -1714,7 +1722,8 @@ pub fn comment_reads(db: &Db, user: User, story_id: i64) -> CommentReads {
     .map(|r| CommentReads {
         read: r.get(0),
         folded: r.get(1),
-        at: r.get(2),
+        ignored: r.get(2),
+        at: r.get(3),
     })
     .unwrap_or_default()
 }
@@ -1726,6 +1735,8 @@ pub struct ReadChanges {
     pub unread: Vec<i64>,
     pub folded: Vec<i64>,
     pub unfolded: Vec<i64>,
+    pub ignored: Vec<i64>,
+    pub unignored: Vec<i64>,
     pub at: Option<i64>,
 }
 
@@ -1736,8 +1747,8 @@ pub struct ReadChanges {
 pub fn save_reads(db: &Db, user: User, story_id: i64, c: &ReadChanges) {
     db.execute(
         "INSERT INTO comment_reads
-           (user_id, story_id, read_ids, folded_ids, last_id, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+           (user_id, story_id, read_ids, folded_ids, last_id, updated_at, ignored_ids)
+         VALUES ($1, $2, $3, $4, $5, $6, $9)
          ON CONFLICT(user_id, story_id) DO UPDATE SET
            read_ids = ARRAY(
              (SELECT unnest(comment_reads.read_ids) UNION SELECT unnest(excluded.read_ids))
@@ -1746,6 +1757,10 @@ pub fn save_reads(db: &Db, user: User, story_id: i64, c: &ReadChanges) {
            folded_ids = ARRAY(
              (SELECT unnest(comment_reads.folded_ids) UNION SELECT unnest(excluded.folded_ids))
              EXCEPT SELECT unnest($8::bigint[])
+           ),
+           ignored_ids = ARRAY(
+             (SELECT unnest(comment_reads.ignored_ids) UNION SELECT unnest(excluded.ignored_ids))
+             EXCEPT SELECT unnest($10::bigint[])
            ),
            last_id = COALESCE(excluded.last_id, comment_reads.last_id),
            updated_at = excluded.updated_at",
@@ -1758,6 +1773,8 @@ pub fn save_reads(db: &Db, user: User, story_id: i64, c: &ReadChanges) {
             &now_seconds(),
             &c.unread,
             &c.unfolded,
+            &c.ignored,
+            &c.unignored,
         ],
     )
     .expect("save_reads");

@@ -1231,6 +1231,8 @@ fn route(
                 unread: ids("unread")?,
                 folded: ids("folded")?,
                 unfolded: ids("unfolded")?,
+                ignored: ids("ignored")?,
+                unignored: ids("unignored")?,
                 at: positive(body.get("at")),
             };
             save_reads(&app.lock_db(), user, id, &changes);

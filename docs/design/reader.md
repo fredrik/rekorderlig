@@ -32,11 +32,38 @@ starts over and it is read again like any other: orange on screen always means
 the clock will get to it. (Marks made by hand were once left alone, which looked
 like the clock skipping a comment.) A tap while the rail is still fading means
 read, because the comment still looks unread. The click that brings the
-window back to the front is not a tap. Folding (the name line)
-only puts text away; it used to mark the subtree read, which was not wanted.
-Neither time nor scrolling past reads a folded comment or anything under it.
-Folds are remembered between visits like read marks are, and **Next unread**
-passes over what is folded.
+window back to the front is not a tap.
+
+Neither time nor scrolling past reads what is put away.
+
+## Putting things away
+
+A **branch** is one top-level comment and everything under it. HN threads are
+mostly lone comments and a few enormous branches (one thread of 1,339 had 409,
+three of them holding 46% of it), so leaving one has to be easy. While you are
+inside a branch a bar under the header says whose it is and how much is done.
+
+Two ways to close a comment with its replies, because having finished with
+something and being bored by it are different:
+
+- **Fold**, `[−]`, says nothing about what is inside. Unread stays unread, later
+  replies included, and **Next unread** goes there once nothing in the open is
+  left. Only the sign folds; the whole name line used to, and was easy to hit.
+- **Not interested**, `×` or `x`, is done with all of it, and with replies that
+  come later. Said again of the closed line it widens to the comment that one
+  answers, since a topic drifts a few levels before you have had enough. It is
+  one decision that moved, so opening the wider one shows everything.
+
+The closed line stays on screen with the next comment right under it. Its rail
+is orange if the comment itself is unread, dashed if only replies are, grey if
+nothing is. Both are remembered between visits, in `folded_ids` and
+`ignored_ids`.
+
+A reply names whom it answers. Tapping the name, or `p`, shows that comment in a
+card under the name line, and climbs from there: deep down the question is
+usually what a reply refers to, not how to get back there. `j` and `k` go to
+the next branch and back; every key acts on the comment at the top of the
+screen (`itemKeys`).
 
 Your place is the comment at the top of the screen, not a scroll offset,
 because replies arrive above it and HN reorders the thread between visits.

@@ -303,7 +303,7 @@ request is user 1. Mailing a link instead of pasting it is not built; the
 | `POST` | `/api/sync` | fetch stories in the background; `{ days }` or `{ from, to }`, plus `pagesPerDay`, `minPoints`. Answers `202` (`started` or `busy`) |
 | `GET`  | `/api/sync` | sync status: `running`, `progress`, `last` result, `lastError` |
 | `GET`  | `/api/thread?id=` | a comment thread in reading order, with your `reads`. Answers with the kept copy at once if there is one; `stale` says it is over two minutes old, and `fresh=1` fetches a newer one |
-| `POST` | `/api/reads` | `{ id, read?, unread?, folded?, unfolded?, at? }` — what changed in a thread: lists of comment ids, and your place |
+| `POST` | `/api/reads` | `{ id, read?, unread?, folded?, unfolded?, ignored?, unignored?, at? }` — what changed in a thread: lists of comment ids, and your place |
 | `GET`  | `/api/explain?id=` | per-feature contributions for one story |
 | `GET`  | `/api/stats` | corpus, votes, metrics, learned signals, and `user` (who is signed in) |
 | `POST` | `/api/me` | `{ displayName }` — set your own name |

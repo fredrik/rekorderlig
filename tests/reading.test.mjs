@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextUnread, readingMs, resumeAt, settled, subtreeEnd } from '../public/reading.js';
+import { branchOf, nextUnread, parentOf, readingMs, resumeAt, settled, subtreeEnd } from '../public/reading.js';
 
 const thread = [[1, 0], [2, 1], [3, 2], [4, 1], [5, 0]].map(([id, depth]) => ({ id, depth }));
 
@@ -34,4 +34,10 @@ test('a comment takes as long as its words, not its markup', () => {
   assert.equal(readingMs(null), 500);
   assert.equal(readingMs('word '.repeat(420)), 60_500);
   assert.equal(readingMs('<p>two <a href="a b c">words</a>'), readingMs('two words'));
+});
+
+test('what a comment answers, and whose branch it is in', () => {
+  const c = [0, 1, 2, 1, 0].map((depth, id) => ({ id, depth }));
+  assert.deepEqual(c.map((_, i) => parentOf(c, i)), [-1, 0, 1, 0, -1]);
+  assert.deepEqual(c.map((_, i) => branchOf(c, i)), [0, 0, 0, 0, 4]);
 });
