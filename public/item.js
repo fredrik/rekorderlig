@@ -45,6 +45,11 @@ const visible = new Map();
 /** Comments you marked by hand; scrolling does not overrule you. */
 const byHand = new Set();
 
+/** Comment id → when time or scrolling read it, for as long as its rail takes to fade. */
+const fadingSince = new Map();
+// The wait and the fade of `.comment.read` in styles.css, together.
+const FADE_MS = 2800;
+
 /** Comment id → how long the reading clock has stood on it. */
 const spent = new Map();
 
@@ -132,14 +137,31 @@ function mark(indexes, read) {
 /** Whether time and scrolling may read a comment: not where you have had your say, nor what a fold put away. */
 const readable = (i) => !byHand.has(state.item.comments[i].id)
   && !rows[i].hidden && !rows[i].classList.contains('folded');
-const markRead = (indexes) => mark(indexes.filter(readable), true);
+function markRead(indexes, by) {
+  const { comments, read } = state.item;
+  const now = indexes.filter((i) => readable(i) && !read.has(comments[i].id));
+  for (const i of now) fadingSince.set(comments[i].id, Date.now());
+  if (now.length) lastMarked = [comments[now.at(-1)].author, by];
+  mark(now, true);
+}
 
+/**
+ * A tap answers what you see. While the rail is still fading a comment looks
+ * unread, so a tap then means "read", not "take that back".
+ */
 function toggleRead(i) {
   const { id } = state.item.comments[i];
+  const fading = Date.now() - (fadingSince.get(id) ?? 0) < FADE_MS;
+  fadingSince.delete(id);
   byHand.add(id);
   rows[i].classList.add('by-hand');
-  mark([i], !state.item.read.has(id));
+  mark([i], fading || !state.item.read.has(id));
 }
+
+// The click that brings the window back is not a tap on what lies under it.
+const REFOCUS_MS = 300;
+let focusedAt = 0;
+window.addEventListener('focus', () => { focusedAt = Date.now(); });
 
 /**
  * The reading clock. It stands on one comment at a time, the first unread one
@@ -165,7 +187,7 @@ export function sweep() {
   // Not before its end has been on screen, however long you stay.
   const endShown = rows[i].getBoundingClientRect().bottom <= innerHeight - TAB_BAR;
   paintClock(waiting, endShown);
-  if (spent.get(id) >= readingMs(text) && endShown) { markRead([i]); lastMarked = [comments[i].author, 'the clock']; }
+  if (spent.get(id) >= readingMs(text) && endShown) markRead([i], 'the clock');
 }
 
 /* What the reading clock is doing, in the right margin. `d` shows and hides
@@ -189,7 +211,7 @@ function paintClock(waiting, endShown) {
   const name = (i) => comments[i]?.author ?? 'deleted';
   const left = (i) => Math.max(0, readingMs(comments[i].text) - (spent.get(comments[i].id) ?? 0));
   const [i, ...after] = waiting;
-  const lines = i == null ? ['Nothing unread on screen'] : [
+  const lines = i == null ? ['Nothing on screen for the clock'] : [
     `Now: ${name(i)}`,
     `${wordCount(comments[i].text)} words at ${WORDS_PER_MINUTE} a minute`,
     `Spent ${secs(spent.get(comments[i].id) ?? 0)} of ${secs(readingMs(comments[i].text))}`,
@@ -199,6 +221,8 @@ function paintClock(waiting, endShown) {
     ...after.map((j) => `${name(j)}: ${wordCount(comments[j].text)} words, ${secs(left(j))}`),
     `Whole screen: ${secs(waiting.reduce((sum, j) => sum + left(j), 0))}`,
   ];
+  const alone = [...visible.keys()].filter((j) => byHand.has(comments[j].id)).sort((a, b) => a - b);
+  if (alone.length) lines.push('', `Set by hand, left alone: ${alone.map(name).join(', ')}`);
   if (lastMarked) lines.push('', `Last read: ${lastMarked[0] ?? 'deleted'}, by ${lastMarked[1]}`);
   panel.textContent = lines.join('\n');
 }
@@ -221,8 +245,7 @@ function onScroll(entries) {
     const box = e.boundingClientRect;
     if (since != null && box.height > 0 && box.bottom <= TOP_LINE && now - since >= DWELL_MS) passed.push(i);
   }
-  markRead(passed);
-  if (passed.length) lastMarked = [state.item.comments[passed.at(-1)].author, 'scrolling past'];
+  markRead(passed, 'scrolling past');
   const at = state.item.comments[topIndex()]?.id;
   if (at != null && at !== state.item.at) {
     state.item.at = at;
@@ -308,6 +331,7 @@ function renderComment(c, i) {
   row.lastChild.addEventListener('click', (e) => {
     // A link is a link, and selecting text to quote it is not a tap.
     if (e.target.closest('a') || String(getSelection())) return;
+    if (Date.now() - focusedAt < REFOCUS_MS) return;
     toggleRead(i);
   });
   row.classList.toggle('read', state.item.read.has(c.id));
@@ -338,6 +362,7 @@ function clear(message) {
   visible.clear();
   byHand.clear();
   spent.clear();
+  fadingSince.clear();
   lastMarked = null;
   rows = [];
   Object.assign(state.item, { story: null, comments: [], read: new Set(), folded: new Set(), at: null, loadedAt: 0 });

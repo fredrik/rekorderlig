@@ -81,6 +81,7 @@ test('a tap toggles read, and scrolling does not overrule it', async () => {
   const { sweep } = await app.load('item.js');
   const text = rows()[3].lastChild;
   const tap = (on = text) => text.fire('click', { target: on });
+  now += 5000; // the rail has faded since the last test
   tap({ closest: (sel) => sel === 'a' });
   assert.deepEqual(isRead(), [1, 2, 3, 4], 'following a link is not a tap');
   tap();
@@ -177,6 +178,15 @@ test('a screenful is read one comment at a time, and n skips none of it', async 
   await sit(1);
   assert.deepEqual(isRead(), [22, 23]);
   assert.match(app.text('#item-debug'), /Now: u23\n2 words at 500 a minute\nSpent .*\nLeft /);
-  await sit(10);
+  await sit(2);
   assert.deepEqual(isRead(), [22, 23, 24, 25], 'sitting still did not read the screenful');
+});
+
+test('a tap on a rail still fading confirms it, since it still looks unread', () => {
+  // The clock has only just read the last one.
+  const tap = () => rows()[4].lastChild.fire('click', { target: { closest: () => null } });
+  tap();
+  assert.ok(isRead().includes(25), 'the tap took back what the clock had just read');
+  tap();
+  assert.ok(!isRead().includes(25), 'a second tap is a toggle');
 });

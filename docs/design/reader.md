@@ -27,7 +27,10 @@ as well made a read thread hard to go back to. The fade starts after a second
 and takes two, so it is not a flicker beside the comment you have moved on to.
 
 Tapping a comment's text toggles read and unread, and scrolling does not
-overrule a mark made by hand while the thread is open. Folding (the name line)
+overrule a mark made by hand while the thread is open. A tap while the rail is
+still fading means read, because the comment still looks unread; it used to set
+it back to unread, and the clock then passed it by. The click that brings the
+window back to the front is not a tap. Folding (the name line)
 only puts text away; it used to mark the subtree read, which was not wanted.
 Neither time nor scrolling past reads a folded comment or anything under it.
 Folds are remembered between visits like read marks are, and **Next unread**
