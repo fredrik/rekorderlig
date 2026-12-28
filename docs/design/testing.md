@@ -34,6 +34,7 @@ yet, mounted on another path and walked through the whole flow —
 `add-device`, `invite-friend` — where the assertion that matters is that
 opening and cancelling the card send nothing). `requests` carries each
 call's parsed body, so a panel can be held to *what* it sent.
-`styles.test.mjs` holds the only text assertions, for cross-file invariants
+`item` is the comments reader: what counts as read, folding, and what is
+saved. `styles.test.mjs` holds the only text assertions, for cross-file invariants
 nothing at runtime notices breaking: the certainty bands' colours, and the
 door's and the doorstep's `data-reason` names.

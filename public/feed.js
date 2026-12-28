@@ -22,6 +22,10 @@ const readFilters = (search) => readFeedParams(search, feedModes());
 // a filter while it was in flight) is dropped instead of appended.
 let feedRequest = 0;
 
+// The filters the list on screen was loaded for. Coming back from a thread
+// under the same ones keeps the list, and with it your place in it.
+let shown = null;
+
 async function loadFeed({ reset = false } = {}) {
   const f = state.feed;
   const ticket = ++feedRequest;
@@ -47,7 +51,7 @@ async function loadFeed({ reset = false } = {}) {
   try {
     const data = await api(`/api/feed?${params}`);
     if (ticket !== feedRequest) return;
-    if (reset) list.replaceChildren();
+    if (reset) { list.replaceChildren(); shown = feedParams(f); }
     f.items.push(...data.items);
     for (const story of data.items) list.append(renderStory(story));
 
@@ -99,10 +103,9 @@ function renderStory(story) {
   ]);
 
   const sub = el('div', { className: 'story-sub' }, [
-    el('span', {}, plural(story.num_comments, 'comment')),
+    el('a', { href: `/item?id=${story.id}` }, plural(story.num_comments, 'comment')),
     el('span', {}, plural(story.points, 'point')),
     el('span', {}, ago(story.created_at)),
-    el('a', { href: `https://news.ycombinator.com/item?id=${story.id}`, target: '_blank', rel: 'noreferrer' }, 'Thread'),
     whyBtn,
     mini,
   ]);
@@ -331,7 +334,10 @@ new IntersectionObserver((entries) => {
 }, { rootMargin: '400px' }).observe($('#feed-sentinel'));
 
 register('feed', {
-  show: () => loadFeed({ reset: true }),
+  show: ({ from }) => {
+    if (from === 'item' && state.feed.items.length && shown === feedParams(state.feed)) return;
+    loadFeed({ reset: true });
+  },
   // The feed is the one view whose URL says more than which section is open.
   url: () => `/feed${feedParams(state.feed)}`,
   // A link, a bookmark or the back button landing here: take the filters out

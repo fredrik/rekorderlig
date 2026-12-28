@@ -160,9 +160,8 @@ function renderVoteRow(story) {
 
   const sub = el('div', { className: 'story-sub' }, [
     el('span', {}, `Voted ${ago(story.voted_at)}`),
-    el('span', {}, plural(story.num_comments, 'comment')),
+    el('a', { href: `/item?id=${story.id}` }, plural(story.num_comments, 'comment')),
     flag,
-    el('a', { href: `https://news.ycombinator.com/item?id=${story.id}`, target: '_blank', rel: 'noreferrer' }, 'Thread'),
     mini,
   ]);
 
@@ -188,4 +187,7 @@ new IntersectionObserver((entries) => {
   loadVotes();
 }, { rootMargin: '400px' }).observe($('#votes-sentinel'));
 
-register('votes', { show: () => loadVotes({ reset: true }) });
+register('votes', {
+  // Back from a thread, the list is kept, and your place in it.
+  show: ({ from }) => { if (from !== 'item' || !state.votes.items.length) loadVotes({ reset: true }); },
+});

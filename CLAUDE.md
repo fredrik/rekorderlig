@@ -81,6 +81,13 @@ Judging — `docs/design/judging.md`:
 - The reveal comes after the swipe, from the frozen `vote_predictions`
   guess, with symmetric halves. Certainty follows the `CERTAINTY` bands.
 
+Reading comments — `docs/design/reader.md`:
+
+- Opening `/item?id=` fetches the thread and keeps it in `threads` and
+  `comments`, never in `stories`. What you have read is `comment_reads`:
+  per user, merged as a union.
+- Comment text is untrusted HTML: rebuilt by `prose()`, never `innerHTML`.
+
 Front end — `docs/design/frontend.md`, `feed-url.md`:
 
 - One voice: the reader is *you*; the model is Brain. Anything standing
@@ -97,7 +104,8 @@ Data — `docs/design/sources.md`:
 - `sync()` is the one routine way stories enter: fetch, score, stamp
   `last_sync_at`. Never fetch without scoring. One `syncDays()` walk for
   today and history alike.
-- Nothing in the app fetches; `POST /api/sync` is for the hourly machine.
+- Nothing in the app fetches stories; opening a comment thread is the one
+  fetch a reader causes. `POST /api/sync` is for the hourly machine.
   Repair (`backfill`, Firebase) is a second source, never a timer or part
   of `sync()`. `POST /api/import/vote` is the only import path.
 - Handlers return `Err(http_error(status, msg))` for a deliberate 4xx;

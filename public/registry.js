@@ -12,7 +12,8 @@
 
    The hooks a view may register:
 
-     show   the view has been opened — fill it
+     show   the view has been opened — fill it; `{ from }` is the view it was
+            opened from
      url    where this view lives, when it is more than its path (the feed
             carries its filters as GET parameters)
      adopt  take the filters out of a URL, for a link, a bookmark, or the back

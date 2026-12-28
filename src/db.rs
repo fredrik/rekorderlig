@@ -35,7 +35,7 @@ use crate::dates::now_seconds;
 
 /// Which shape of the schema this binary expects. Bumped with every entry
 /// added to `MIGRATIONS`; a database ahead of it is refused at boot.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 /// The users table as migration 1 created it, frozen: a migration is never
 /// edited, and this is the shape migration 2 starts from. The fresh path uses
@@ -385,6 +385,46 @@ CREATE TABLE IF NOT EXISTS models (
   PRIMARY KEY (user_id, rev)
 );
 
+-- The comment threads somebody has opened in the reader, shared like the
+-- corpus and separate from it: see `src/thread.rs`. Not `stories`, because a
+-- row there is a story to be scored, dealt and fed, and opening a thread is
+-- none of those.
+CREATE TABLE IF NOT EXISTS threads (
+  story_id   BIGINT PRIMARY KEY,
+  title      TEXT   NOT NULL,
+  url        TEXT,
+  author     TEXT,
+  points     BIGINT NOT NULL,
+  text       TEXT,
+  created_at BIGINT NOT NULL,
+  fetched_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS comments (
+  id         BIGINT PRIMARY KEY,         -- Hacker News item id
+  story_id   BIGINT NOT NULL REFERENCES threads(story_id) ON DELETE CASCADE,
+  parent_id  BIGINT NOT NULL,            -- a comment, or the story itself
+  author     TEXT,
+  text       TEXT,                       -- HN's HTML; NULL once deleted
+  created_at BIGINT NOT NULL,
+  rank       BIGINT,                     -- HN's order, top level only
+  fetched_at BIGINT NOT NULL             -- the last fetch that still had it
+);
+CREATE INDEX IF NOT EXISTS idx_comments_story ON comments(story_id);
+
+-- How far a user has read in one comment thread. `docs/design/reader.md`.
+-- An array per thread rather than a row per comment: it is only ever read
+-- and merged whole, and a year of reading is then hundreds of rows instead
+-- of hundreds of thousands. `story_id` references nothing on purpose: a
+-- thread can be thrown away and fetched again, and your place in it cannot.
+CREATE TABLE IF NOT EXISTS comment_reads (
+  story_id   BIGINT   NOT NULL,          -- HN item id; no FK, see above
+  read_ids   BIGINT[] NOT NULL,
+  last_id    BIGINT,                     -- the comment at the top of the screen
+  updated_at BIGINT   NOT NULL,
+  user_id    BIGINT   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, story_id)
+);
+
 -- Corpus-wide facts: `last_sync_at`, `schema_version`. Per-user state lives
 -- on `users`.
 CREATE TABLE IF NOT EXISTS meta (
@@ -408,6 +448,7 @@ fn migrations() -> Vec<String> {
         INVITES_TABLE_V3.to_string(),
         MIGRATION_3.to_string(),
         MIGRATION_4.to_string(),
+        MIGRATION_5.to_string(),
     ]
 }
 
@@ -540,6 +581,40 @@ UPDATE models SET
 const MIGRATION_4: &str = "
 ALTER TABLE invites ADD COLUMN invited_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX idx_invites_invited_by ON invites(invited_by, created_at DESC);
+";
+
+/// 5 → 6: the comments reader: the threads it opened, and what you have read.
+/// `docs/design/reader.md`.
+const MIGRATION_5: &str = "
+CREATE TABLE threads (
+  story_id   BIGINT PRIMARY KEY,
+  title      TEXT   NOT NULL,
+  url        TEXT,
+  author     TEXT,
+  points     BIGINT NOT NULL,
+  text       TEXT,
+  created_at BIGINT NOT NULL,
+  fetched_at BIGINT NOT NULL
+);
+CREATE TABLE comments (
+  id         BIGINT PRIMARY KEY,         -- Hacker News item id
+  story_id   BIGINT NOT NULL REFERENCES threads(story_id) ON DELETE CASCADE,
+  parent_id  BIGINT NOT NULL,            -- a comment, or the story itself
+  author     TEXT,
+  text       TEXT,                       -- HN's HTML; NULL once deleted
+  created_at BIGINT NOT NULL,
+  rank       BIGINT,                     -- HN's order, top level only
+  fetched_at BIGINT NOT NULL             -- the last fetch that still had it
+);
+CREATE INDEX idx_comments_story ON comments(story_id);
+CREATE TABLE comment_reads (
+  story_id   BIGINT   NOT NULL,
+  read_ids   BIGINT[] NOT NULL,
+  last_id    BIGINT,
+  updated_at BIGINT   NOT NULL,
+  user_id    BIGINT   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, story_id)
+);
 ";
 
 /// One arbitrary constant, shared by every process that opens the database.
@@ -1611,6 +1686,46 @@ pub fn delete_vote(db: &Db, user: User, story_id: i64) {
         &[&user, &story_id],
     )
     .expect("delete prediction");
+}
+
+/// How far a user has read in one thread: the comments they are done with, and
+/// the one that was at the top of the screen when they left.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CommentReads {
+    pub read: Vec<i64>,
+    pub at: Option<i64>,
+}
+
+pub fn comment_reads(db: &Db, user: User, story_id: i64) -> CommentReads {
+    db.query_opt(
+        "SELECT read_ids, last_id FROM comment_reads WHERE user_id = $1 AND story_id = $2",
+        &[&user, &story_id],
+    )
+    .expect("comment_reads")
+    .map(|r| CommentReads {
+        read: r.get(0),
+        at: r.get(1),
+    })
+    .unwrap_or_default()
+}
+
+/// Add to what a user has read. Always a union, never a replacement: a phone
+/// and a laptop with the same thread open each send only what they saw, and
+/// neither may take back what the other did. The place is last-writer-wins,
+/// except that a write without one leaves it alone.
+pub fn mark_comments_read(db: &Db, user: User, story_id: i64, read: &[i64], at: Option<i64>) {
+    db.execute(
+        "INSERT INTO comment_reads (user_id, story_id, read_ids, last_id, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT(user_id, story_id) DO UPDATE SET
+           read_ids = ARRAY(
+             SELECT unnest(comment_reads.read_ids) UNION SELECT unnest(excluded.read_ids)
+           ),
+           last_id = COALESCE(excluded.last_id, comment_reads.last_id),
+           updated_at = excluded.updated_at",
+        &[&user, &story_id, &read, &at, &now_seconds()],
+    )
+    .expect("mark_comments_read");
 }
 
 #[derive(Debug, Clone, Serialize)]

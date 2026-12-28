@@ -60,6 +60,20 @@ impl Default for HttpFetcher {
     }
 }
 
+impl HttpFetcher {
+    /// For a request somebody is watching: one short attempt. The patience
+    /// above is for a walk over days of history; on the request path it would
+    /// outlast the browser's own deadline while holding one of four workers.
+    pub fn impatient() -> HttpFetcher {
+        HttpFetcher {
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(8))
+                .build(),
+            retries: 0,
+        }
+    }
+}
+
 impl Fetch for HttpFetcher {
     fn get_json(&self, url: &str) -> Result<Value, FetchError> {
         let mut last = FetchError {

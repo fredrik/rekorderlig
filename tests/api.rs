@@ -7,11 +7,13 @@ mod common;
 
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use common::{story, TempDb};
 use rekorderlig::dates::now_seconds;
 use rekorderlig::db::upsert_story;
+use rekorderlig::http_client::FetchError;
 use rekorderlig::serde_json::{json, Value};
 use rekorderlig::server::{serve, App, ServerHandle};
 
@@ -118,7 +120,7 @@ fn static_serving_and_the_app_shell() {
     assert!(res.into_string().unwrap().contains("rekorder"));
 
     // serves the app shell for section paths
-    for path in ["/train", "/explore", "/feed", "/votes", "/brain"] {
+    for path in ["/train", "/explore", "/feed", "/votes", "/brain", "/item"] {
         let res = ureq::get(&format!("{base}{path}")).call().unwrap();
         assert_eq!(res.status(), 200);
         assert!(res.header("content-type").unwrap().contains("text/html"));
@@ -137,6 +139,133 @@ fn static_serving_and_the_app_shell() {
     let (status, body) = get(base, "/api/nope");
     assert_eq!(status, 404);
     assert!(body["error"].as_str().unwrap().contains("no route"));
+}
+
+/// Hacker News with one thread in it (100), whose story the corpus does not
+/// hold. `up` takes it off the air.
+fn start_with_a_thread(name: &str, up: Arc<AtomicBool>) -> TestServer {
+    let comment = |id: i64, text: Value, children: Value| {
+        json!({"id": id, "type": "comment", "story_id": 100, "author": "a", "text": text,
+               "created_at_i": 1000 + id, "children": children})
+    };
+    let tree = json!({
+        "id": 100, "type": "story", "title": "Ask HN: Anything?", "url": null,
+        "author": "op", "points": 7, "text": "Well?", "created_at_i": 1000,
+        "children": [
+            comment(101, json!("first"), json!([
+                comment(103, json!("reply"), json!([])),
+                comment(104, Value::Null, json!([comment(105, Value::Null, json!([]))])),
+            ])),
+            comment(102, json!("ranked first"), json!([])),
+            comment(106, Value::Null, json!([comment(107, json!("under a deleted one"), json!([]))])),
+        ]
+    });
+    let one = comment(103, json!("reply"), json!([]));
+    let db = TempDb::new(name);
+    let mut app = App::new(db.url.clone(), public_dir(), None);
+    Arc::get_mut(&mut app).unwrap().reader_fetch = Box::new(move |url: &str| {
+        let err = |m: &str| {
+            Err(FetchError {
+                message: m.to_string(),
+            })
+        };
+        if !up.load(Ordering::SeqCst) {
+            return err("HTTP 503");
+        }
+        match url.rsplit('/').next().unwrap() {
+            "100" => Ok(tree.clone()),
+            "103" => Ok(one.clone()),
+            "100.json" => Ok(json!({"kids": [102, 101]})),
+            _ => err("HTTP 404"),
+        }
+    });
+    let handle = serve(Arc::clone(&app), "127.0.0.1:0");
+    let base = format!("http://127.0.0.1:{}", handle.port);
+    TestServer {
+        app,
+        handle,
+        base,
+        _db: db,
+    }
+}
+
+fn lines(thread: &Value) -> Vec<(i64, i64)> {
+    let all = thread["comments"].as_array().unwrap();
+    all.iter()
+        .map(|c| (c["id"].as_i64().unwrap(), c["depth"].as_i64().unwrap()))
+        .collect()
+}
+
+#[test]
+fn opening_a_thread_keeps_it() {
+    let up = Arc::new(AtomicBool::new(true));
+    let server = start_with_a_thread("api-thread", Arc::clone(&up));
+    let base = &server.base;
+
+    // By a comment's id: the whole thread, in HN's order, deleted leaves gone.
+    let (status, thread) = get(base, "/api/thread?id=103");
+    assert_eq!(status, 200, "{thread}");
+    assert_eq!(thread["story"]["id"], 100);
+    assert_eq!(thread["story"]["text"], "Well?");
+    assert_eq!(thread["stale"], false);
+    assert_eq!(thread["reads"], json!({"read": [], "at": null}));
+    let expected = vec![(102, 0), (101, 0), (103, 1), (106, 0), (107, 1)];
+    assert_eq!(lines(&thread), expected);
+
+    // Every comment is a row, and the story did not leak into the corpus.
+    let count = |sql: &str| -> i64 { server.app.lock_db().query_one(sql, &[]).unwrap().get(0) };
+    assert_eq!(count("SELECT COUNT(*) FROM comments"), 7);
+    assert_eq!(count("SELECT COUNT(*) FROM stories"), 0);
+
+    // Fresh, it is served without asking; old, it is served and says so.
+    up.store(false, Ordering::SeqCst);
+    assert_eq!(get(base, "/api/thread?id=100").1["stale"], false);
+    let age = "UPDATE threads SET fetched_at = 5; UPDATE comments SET fetched_at = 5";
+    server.app.lock_db().execute_batch(age).unwrap();
+    let (status, old) = get(base, "/api/thread?id=100");
+    assert_eq!((status, &old["stale"]), (200, &json!(true)));
+    assert_eq!(lines(&old), expected);
+    assert_eq!(get(base, "/api/thread?id=999").0, 502);
+
+    // A comment gone from HN keeps its row and leaves the page.
+    up.store(true, Ordering::SeqCst);
+    server
+        .app
+        .lock_db()
+        .execute_batch(
+            "INSERT INTO comments (id, story_id, parent_id, text, created_at, fetched_at)
+             VALUES (108, 100, 100, 'removed since', 1, 5)",
+        )
+        .unwrap();
+    assert_eq!(lines(&get(base, "/api/thread?id=100").1), expected);
+    assert_eq!(count("SELECT COUNT(*) FROM comments"), 8);
+
+    assert_eq!(get(base, "/api/thread?id=999").0, 404);
+    assert_eq!(get(base, "/api/thread").0, 400);
+}
+
+#[test]
+fn what_you_read_is_remembered() {
+    let server = start_with_a_thread("api-reads", Arc::new(AtomicBool::new(true)));
+    let base = &server.base;
+
+    let mark = |body: Value| post(base, "/api/reads", body).0;
+    assert_eq!(mark(json!({"id": 100, "read": [102, 101], "at": 101})), 200);
+    // The other device: overlapping, and further along.
+    assert_eq!(mark(json!({"id": 100, "read": [101, 103], "at": 103})), 200);
+    // No place given leaves the place alone.
+    assert_eq!(mark(json!({"id": 100, "read": [107]})), 200);
+
+    let reads = get(base, "/api/thread?id=100").1["reads"].clone();
+    let mut read: Vec<i64> = rekorderlig::serde_json::from_value(reads["read"].clone()).unwrap();
+    read.sort_unstable();
+    assert_eq!(read, vec![101, 102, 103, 107]);
+    assert_eq!(reads["at"], 103);
+
+    assert_eq!(mark(json!({"read": [1]})), 400);
+    assert_eq!(mark(json!({"id": 1})), 400);
+    assert_eq!(mark(json!({"id": 1, "read": ["x"]})), 400);
+    assert_eq!(mark(json!({"id": 1, "read": vec![1; 10_001]})), 400);
 }
 
 #[test]
