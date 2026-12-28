@@ -37,3 +37,15 @@ export function resumeAt(comments, read, at) {
   const place = at == null ? 0 : comments.findIndex((c) => c.id === at);
   return place >= 0 ? place : Math.max(0, nextUnread(comments, read, -1));
 }
+
+// A guess at an ordinary pace, on the slow side: marking late only means that
+// scrolling past does it, marking early loses you a comment. The second on top
+// is for finding the comment and seeing who wrote it.
+const WORDS_PER_MINUTE = 250;
+const SETTLE_MS = 1000;
+
+/** How long a comment takes to read, from its HTML; null for a deleted one. */
+export function readingMs(html) {
+  const words = (html ?? '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length;
+  return SETTLE_MS + (words / WORDS_PER_MINUTE) * 60_000;
+}

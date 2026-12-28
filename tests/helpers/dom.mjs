@@ -66,6 +66,7 @@ class El {
   get firstChild() { return this.children[0] ?? null; }
   get lastChild() { return this.children.at(-1) ?? null; }
   scrollIntoView() { globalThis.scrolledTo = this; }
+  getBoundingClientRect() { return { bottom: Infinity }; } // off the screen until a test says otherwise
   append(...kids) { this.children.push(...kids.flat().filter((k) => k !== '' && k != null)); }
   replaceChildren(...kids) { this.children = kids.flat().filter((k) => k !== '' && k != null); }
   remove() {}

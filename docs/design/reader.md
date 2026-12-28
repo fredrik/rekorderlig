@@ -7,18 +7,28 @@ are first guesses, worth changing once they have been lived with.
 
 ## What counts as read
 
-A comment is read once it has been on screen for a second and its end has
-come up to the middle of the screen, so its orange rail fades in view, just
-behind where you are reading. Only the rail changes: dimming the words as well
-made a read thread hard to go back to. The fade starts after a second and takes
-two, so it is not a flicker beside the comment you have moved on to. The first version waited until it had left the top, which
-worked and could not be seen working. A flick to the bottom reads nothing.
-The last screenful may never reach the middle, so resting at the end of the
-thread reads it.
+A clock reads down the page with you. It stands on the first unread comment on
+screen for as long as its words take (`readingMs()`: 250 words a minute and a
+second to settle), marks it read once its end has been on screen, and moves to
+the next. One comment at a time, so a screenful you sit and read fades one by
+one, and `n` never skips replies that only happened to land on screen with the
+comment it went to.
+
+Faster than the clock, you overtake it: scrolling a comment off the top reads
+it if it was on screen for a second. A flick to the bottom reads nothing. The
+clock stops while the tab is hidden; walking away from a visible one costs at
+most a screenful. The pace is one guess for everybody. It could be learned from
+how fast you overtake it, once that proves worth doing.
+
+This replaced a line at the middle of the screen, which marked everything above
+it at once and nothing below it ever. Only the rail changes: dimming the words
+as well made a read thread hard to go back to. The fade starts after a second
+and takes two, so it is not a flicker beside the comment you have moved on to.
 
 Tapping a comment's text toggles read and unread, and scrolling does not
 overrule a mark made by hand while the thread is open. Folding (the name line)
 only puts text away; it used to mark the subtree read, which was not wanted.
+Neither time nor scrolling past reads a folded comment or anything under it.
 Folds are remembered between visits like read marks are, and **Next unread**
 passes over what is folded.
 

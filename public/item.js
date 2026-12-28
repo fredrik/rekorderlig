@@ -7,10 +7,11 @@ import { register } from './registry.js';
 import { renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
 import { ago, plural, readerHref } from './format.js';
-import { nextUnread, resumeAt, settled, subtreeEnd } from './reading.js';
+import { nextUnread, readingMs, resumeAt, settled, subtreeEnd } from './reading.js';
 import { state } from './state.js';
 
-// How long a comment must have been on screen before it can count as read. A flick through the page shows each one for a few tenths.
+// How long a comment must have been on screen for scrolling past it to count as
+// reading. A flick through the page shows each one for a few tenths.
 const DWELL_MS = 1000;
 
 // The sticky header covers this much; a comment above the line is gone. The
@@ -18,13 +19,16 @@ const DWELL_MS = 1000;
 // to is over the line together with everything before it.
 const TOP_LINE = 64;
 
+// The tab bar covers about this much; a comment ending under it is not all shown.
+const TAB_BAR = 64;
+
+// How often the reading clock ticks. A late tick (a sleeping laptop, a busy
+// page) counts for no more than TICK_MAX_MS of reading.
+const SWEEP_MS = 400;
+const TICK_MAX_MS = 1000;
+
 // Reading is saved in small batches: often enough that a killed tab loses a
 // few seconds at most, seldom enough not to be a request per comment.
-// A comment is read once its end has come up to this share of the screen: its
-// rail fades where you can see it happen, just behind where you are reading.
-const READ_LINE = 0.5;
-const SWEEP_MS = 400;
-
 const SAVE_MS = 2000;
 const RETRY_MS = 10_000;
 
@@ -40,6 +44,9 @@ const visible = new Map();
 
 /** Comments you marked by hand; scrolling does not overrule you. */
 const byHand = new Set();
+
+/** Comment id → how long the reading clock has stood on it. */
+const spent = new Map();
 
 /**
  * What the server has not been told yet, per thread, so opening another
@@ -122,8 +129,10 @@ function mark(indexes, read) {
   paintProgress();
 }
 
-/** What scrolling does: marks as read, except where you have had your say. */
-const markRead = (indexes) => mark(indexes.filter((i) => !byHand.has(state.item.comments[i].id)), true);
+/** Whether time and scrolling may read a comment: not where you have had your say, nor what a fold put away. */
+const readable = (i) => !byHand.has(state.item.comments[i].id)
+  && !rows[i].hidden && !rows[i].classList.contains('folded');
+const markRead = (indexes) => mark(indexes.filter(readable), true);
 
 function toggleRead(i) {
   const { id } = state.item.comments[i];
@@ -133,18 +142,27 @@ function toggleRead(i) {
 }
 
 /**
- * Mark what has been read among the comments on screen. On a clock rather
- * than on scroll, because the last thing a reader does is stop.
+ * The reading clock. It stands on one comment at a time, the first unread one
+ * on screen, for as long as its words take, and then moves to the next. One
+ * at a time, because you read that way: several clocks at once would mark the
+ * replies under a comment while you are still on it.
  */
 let sweepTimer = null;
+let lastSweep = 0;
 export function sweep() {
   clearTimeout(sweepTimer);
   sweepTimer = setTimeout(sweep, SWEEP_MS);
-  if (state.view !== 'item' || document.hidden) return;
   const now = Date.now();
-  markRead([...visible].filter(([i, since]) => now - since >= DWELL_MS
-    && !rows[i].classList.contains('folded')
-    && rows[i].getBoundingClientRect().bottom <= innerHeight * READ_LINE).map(([i]) => i));
+  const tick = Math.min(now - lastSweep, TICK_MAX_MS);
+  lastSweep = now;
+  if (state.view !== 'item' || document.hidden) return;
+  const { comments, read } = state.item;
+  const i = [...visible.keys()].sort((a, b) => a - b).find((j) => !read.has(comments[j].id) && readable(j));
+  if (i == null) return;
+  const { id, text } = comments[i];
+  spent.set(id, (spent.get(id) ?? 0) + tick);
+  // Not before its end has been on screen, however long you stay.
+  if (spent.get(id) >= readingMs(text) && rows[i].getBoundingClientRect().bottom <= innerHeight - TAB_BAR) markRead([i]);
 }
 
 const topIndex = () => (visible.size ? Math.min(...visible.keys()) : -1);
@@ -172,17 +190,6 @@ function onScroll(entries) {
     queueSave({ at });
   }
 }
-
-// The last screenful can never be scrolled past. Resting at the end of the
-// thread reads what is on screen.
-let endTimer = null;
-new IntersectionObserver((entries) => {
-  clearTimeout(endTimer);
-  if (!entries.at(-1).isIntersecting) return;
-  endTimer = setTimeout(() => {
-    if (state.view === 'item' && !document.hidden) markRead([...visible.keys()]);
-  }, DWELL_MS);
-}).observe($('#item-end'));
 
 function goTo(i) {
   // A comment inside a fold is unfolded first, or there is nothing to go to.
@@ -291,6 +298,7 @@ function clear(message) {
   observer?.disconnect();
   visible.clear();
   byHand.clear();
+  spent.clear();
   rows = [];
   Object.assign(state.item, { story: null, comments: [], read: new Set(), folded: new Set(), at: null, loadedAt: 0 });
   $('#item-head').replaceChildren();

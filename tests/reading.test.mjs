@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextUnread, resumeAt, settled, subtreeEnd } from '../public/reading.js';
+import { nextUnread, readingMs, resumeAt, settled, subtreeEnd } from '../public/reading.js';
 
 const thread = [[1, 0], [2, 1], [3, 2], [4, 1], [5, 0]].map(([id, depth]) => ({ id, depth }));
 
@@ -28,4 +28,10 @@ test('a thread reopens at the comment you left', () => {
   assert.equal(resumeAt(thread, new Set(), null), 0, 'never opened: the top');
   assert.equal(resumeAt(thread, new Set([1, 2]), 99), 2, 'gone: the first unread');
   assert.equal(resumeAt([], new Set(), 99), 0);
+});
+
+test('a comment takes as long as its words, not its markup', () => {
+  assert.equal(readingMs(null), 1000);
+  assert.equal(readingMs('word '.repeat(250)), 61_000);
+  assert.equal(readingMs('<p>two <a href="a b c">words</a>'), readingMs('two words'));
 });

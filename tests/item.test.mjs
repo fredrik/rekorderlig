@@ -61,14 +61,19 @@ test('scrolling past a comment reads it, flicking past does not', () => {
   assert.equal(state.item.at, 4);
 });
 
-test('a comment dims in view, once its end reaches the middle of the screen', async () => {
+/** Sit still for a while, with the reading clock ticking. */
+async function sit(seconds) {
   const { sweep } = await app.load('item.js');
-  rows()[3].getBoundingClientRect = () => ({ bottom: 500 });
-  now += 1500; // on screen since the last test
   sweep();
+  for (let t = 0; t < seconds * 2; t++) { now += 500; sweep(); }
+}
+
+test('a comment dims in view once there has been time to read it, end and all', async () => {
+  rows()[3].getBoundingClientRect = () => ({ bottom: 900 });
+  await sit(5);
   assert.deepEqual(isRead(), [1, 2, 3], 'read before you got to the end of it');
-  rows()[3].getBoundingClientRect = () => ({ bottom: 390 });
-  sweep();
+  rows()[3].getBoundingClientRect = () => ({ bottom: 700 });
+  await sit(0.5);
   assert.deepEqual(isRead(), [1, 2, 3, 4]);
 });
 
@@ -95,6 +100,22 @@ test('folding puts replies away and leaves read alone', () => {
   assert.ok(state.item.folded.has(3));
   rows()[2].firstChild.fire('click');
   assert.equal(rows()[3].hidden, false);
+  assert.deepEqual(isRead(), before);
+});
+
+test('what a fold put away is not read by time or by scrolling past', async () => {
+  const before = isRead();
+  for (const i of [2, 3]) { state.item.read.delete(state.item.comments[i].id); rows()[i].classList.toggle('read', false); }
+  const unread = isRead();
+  rows()[2].firstChild.fire('click');
+  screen(2, true);
+  screen(3, true);
+  await sit(20);
+  screen(2, false);
+  screen(3, false);
+  assert.deepEqual(isRead(), unread);
+  rows()[2].firstChild.fire('click');
+  for (const i of [2, 3]) { state.item.read.add(state.item.comments[i].id); rows()[i].classList.toggle('read', true); }
   assert.deepEqual(isRead(), before);
 });
 
@@ -130,4 +151,30 @@ test('what was read is sent, in one batch, with the place', async () => {
   const [sent, ...more] = app.requests.filter((r) => r.url === '/api/reads');
   assert.deepEqual(sent.body, { id: 100, read: [3, 4], unread: [1], folded: [], unfolded: [3], at: 4 });
   assert.equal(more.length, 0);
+});
+
+test('a screenful is read one comment at a time, and n skips none of it', async () => {
+  const { readNext } = await app.load('item.js');
+  const { navigate } = await app.load('router.js');
+  const t = { ...thread, story: { ...thread.story, id: 200 },
+    comments: [comment(21, 0), comment(22, 0), comment(23, 1), comment(24, 1), comment(25, 0)],
+    reads: { read: [], folded: [], at: null } };
+  Object.defineProperty(routes, 'GET /api/thread', { get: () => t });
+  navigate('/item?id=200');
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  screen(0, true);
+  for (const row of rows()) row.getBoundingClientRect = () => ({ bottom: 300 });
+  readNext();
+  assert.equal(globalThis.scrolledTo, rows()[1]);
+  screen(0, false);
+  for (const i of [1, 2, 3, 4]) screen(i, true);
+  await sit(2); // two words take a second and a half
+  assert.deepEqual(isRead(), [22], 'replies you had no time for are read');
+  readNext();
+  assert.equal(globalThis.scrolledTo, rows()[2], 'the first reply was skipped');
+  screen(1, false);
+  await sit(1.5);
+  assert.deepEqual(isRead(), [22, 23]);
+  await sit(10);
+  assert.deepEqual(isRead(), [22, 23, 24, 25], 'sitting still did not read the screenful');
 });
