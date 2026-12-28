@@ -7,7 +7,7 @@ import { register } from './registry.js';
 import { renderTagline } from './chrome.js';
 import { $, api, el } from './dom.js';
 import { ago, plural, readerHref } from './format.js';
-import { nextUnread, readingMs, resumeAt, settled, subtreeEnd } from './reading.js';
+import { nextUnread, readingMs, resumeAt, settled, subtreeEnd, WORDS_PER_MINUTE, wordCount } from './reading.js';
 import { state } from './state.js';
 
 // How long a comment must have been on screen for scrolling past it to count as
@@ -157,12 +157,50 @@ export function sweep() {
   lastSweep = now;
   if (state.view !== 'item' || document.hidden) return;
   const { comments, read } = state.item;
-  const i = [...visible.keys()].sort((a, b) => a - b).find((j) => !read.has(comments[j].id) && readable(j));
-  if (i == null) return;
+  const waiting = [...visible.keys()].sort((a, b) => a - b).filter((j) => !read.has(comments[j].id) && readable(j));
+  const [i] = waiting;
+  if (i == null) { paintClock(waiting); return; }
   const { id, text } = comments[i];
   spent.set(id, (spent.get(id) ?? 0) + tick);
   // Not before its end has been on screen, however long you stay.
-  if (spent.get(id) >= readingMs(text) && rows[i].getBoundingClientRect().bottom <= innerHeight - TAB_BAR) markRead([i]);
+  const endShown = rows[i].getBoundingClientRect().bottom <= innerHeight - TAB_BAR;
+  paintClock(waiting, endShown);
+  if (spent.get(id) >= readingMs(text) && endShown) { markRead([i]); lastMarked = [comments[i].author, 'the clock']; }
+}
+
+/* What the reading clock is doing, in the right margin. `d` shows and hides
+   it, on this device. For finding the right pace, not for reading. */
+const DEBUG_KEY = 'rk_reader_debug';
+$('#item-debug').hidden = localStorage.getItem(DEBUG_KEY) !== '1';
+/** Who wrote the last comment read without you tapping it, and what read it. */
+let lastMarked = null;
+
+export function toggleDebug() {
+  const panel = $('#item-debug');
+  panel.hidden = !panel.hidden;
+  localStorage.setItem(DEBUG_KEY, panel.hidden ? '0' : '1');
+}
+
+function paintClock(waiting, endShown) {
+  const panel = $('#item-debug');
+  if (panel.hidden) return;
+  const { comments } = state.item;
+  const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const name = (i) => comments[i]?.author ?? 'deleted';
+  const left = (i) => Math.max(0, readingMs(comments[i].text) - (spent.get(comments[i].id) ?? 0));
+  const [i, ...after] = waiting;
+  const lines = i == null ? ['Nothing unread on screen'] : [
+    `Now: ${name(i)}`,
+    `${wordCount(comments[i].text)} words at ${WORDS_PER_MINUTE} a minute`,
+    `Spent ${secs(spent.get(comments[i].id) ?? 0)} of ${secs(readingMs(comments[i].text))}`,
+    `Left ${secs(left(i))}`,
+    ...(endShown ? [] : ['Waits for its end to be on screen']),
+    '',
+    ...after.map((j) => `${name(j)}: ${wordCount(comments[j].text)} words, ${secs(left(j))}`),
+    `Whole screen: ${secs(waiting.reduce((sum, j) => sum + left(j), 0))}`,
+  ];
+  if (lastMarked) lines.push('', `Last read: ${lastMarked[0] ?? 'deleted'}, by ${lastMarked[1]}`);
+  panel.textContent = lines.join('\n');
 }
 
 const topIndex = () => (visible.size ? Math.min(...visible.keys()) : -1);
@@ -184,6 +222,7 @@ function onScroll(entries) {
     if (since != null && box.height > 0 && box.bottom <= TOP_LINE && now - since >= DWELL_MS) passed.push(i);
   }
   markRead(passed);
+  if (passed.length) lastMarked = [state.item.comments[passed.at(-1)].author, 'scrolling past'];
   const at = state.item.comments[topIndex()]?.id;
   if (at != null && at !== state.item.at) {
     state.item.at = at;
@@ -299,6 +338,7 @@ function clear(message) {
   visible.clear();
   byHand.clear();
   spent.clear();
+  lastMarked = null;
   rows = [];
   Object.assign(state.item, { story: null, comments: [], read: new Set(), folded: new Set(), at: null, loadedAt: 0 });
   $('#item-head').replaceChildren();

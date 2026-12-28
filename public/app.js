@@ -18,7 +18,7 @@ import './votes.js';
 import { refreshStats } from './chrome.js';
 import { $ } from './dom.js';
 import { hook } from './registry.js';
-import { readNext } from './item.js';
+import { readNext, toggleDebug } from './item.js';
 import { voteExplore } from './explore.js';
 import { onboardingRoute } from './onboard.js';
 import { navigate, showView, urlFor, viewFromPath } from './router.js';
@@ -49,9 +49,11 @@ document.addEventListener('click', (e) => {
 });
 
 // `n` in the reader is its one button: the next comment you have not read.
+// `d` shows what the reading clock is up to.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'n' || state.view !== 'item' || e.metaKey || e.ctrlKey || e.altKey) return;
-  readNext();
+  if (state.view !== 'item' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'n') readNext();
+  if (e.key === 'd') toggleDebug();
 });
 
 // Arrows only in the decks, one binding per action, mirroring the glyphs on the buttons.

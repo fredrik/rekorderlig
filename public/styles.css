@@ -556,6 +556,13 @@ ol.comments { list-style: none; margin: 0; padding: 0 0 40px; }
 .prose p { margin: .65em 0 0; }
 .prose a { text-decoration-color: var(--faint); text-underline-offset: 2px; }
 .prose pre { margin: .65em 0 0; padding: 8px 10px; overflow-x: auto; border-radius: 8px; background: var(--surface-2); font-size: 13px; overflow-wrap: normal; }
+/* The reading clock's workings, in the right margin; no margin, no panel. */
+#item-debug {
+  position: fixed; top: 80px; left: calc(50vw + 368px); right: 12px; margin: 0;
+  font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1080px) { #item-debug { display: none; } }
 /* Above the tab bar, within reach of a thumb. */
 #item-tools {
   position: fixed; z-index: 25; right: max(16px, calc(50vw - 344px));

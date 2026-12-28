@@ -38,14 +38,14 @@ export function resumeAt(comments, read, at) {
   return place >= 0 ? place : Math.max(0, nextUnread(comments, read, -1));
 }
 
-// A guess at an ordinary pace, on the slow side: marking late only means that
-// scrolling past does it, marking early loses you a comment. The second on top
-// is for finding the comment and seeing who wrote it.
-const WORDS_PER_MINUTE = 250;
-const SETTLE_MS = 1000;
+// The pace of somebody going through a thread rather than studying it. 250, an
+// ordinary pace for prose, was tried first and stood on a long comment for half
+// a minute. The half second on top is for finding the comment.
+export const WORDS_PER_MINUTE = 500;
+const SETTLE_MS = 500;
 
-/** How long a comment takes to read, from its HTML; null for a deleted one. */
-export function readingMs(html) {
-  const words = (html ?? '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length;
-  return SETTLE_MS + (words / WORDS_PER_MINUTE) * 60_000;
-}
+/** The words in a comment's HTML; none in a deleted one. */
+export const wordCount = (html) => (html ?? '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length;
+
+/** How long a comment takes to read. */
+export const readingMs = (html) => SETTLE_MS + (wordCount(html) / WORDS_PER_MINUTE) * 60_000;

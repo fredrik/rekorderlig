@@ -8,8 +8,8 @@ are first guesses, worth changing once they have been lived with.
 ## What counts as read
 
 A clock reads down the page with you. It stands on the first unread comment on
-screen for as long as its words take (`readingMs()`: 250 words a minute and a
-second to settle), marks it read once its end has been on screen, and moves to
+screen for as long as its words take (`readingMs()`: 500 words a minute and half
+a second to settle), marks it read once its end has been on screen, and moves to
 the next. One comment at a time, so a screenful you sit and read fades one by
 one, and `n` never skips replies that only happened to land on screen with the
 comment it went to.
@@ -17,7 +17,8 @@ comment it went to.
 Faster than the clock, you overtake it: scrolling a comment off the top reads
 it if it was on screen for a second. A flick to the bottom reads nothing. The
 clock stops while the tab is hidden; walking away from a visible one costs at
-most a screenful. The pace is one guess for everybody. It could be learned from
+most a screenful. The pace is one guess for everybody; `d` shows the clock's
+workings in the right margin of a wide window. It could be learned from
 how fast you overtake it, once that proves worth doing.
 
 This replaced a line at the middle of the screen, which marked everything above

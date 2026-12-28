@@ -154,7 +154,7 @@ test('what was read is sent, in one batch, with the place', async () => {
 });
 
 test('a screenful is read one comment at a time, and n skips none of it', async () => {
-  const { readNext } = await app.load('item.js');
+  const { readNext, toggleDebug } = await app.load('item.js');
   const { navigate } = await app.load('router.js');
   const t = { ...thread, story: { ...thread.story, id: 200 },
     comments: [comment(21, 0), comment(22, 0), comment(23, 1), comment(24, 1), comment(25, 0)],
@@ -168,13 +168,15 @@ test('a screenful is read one comment at a time, and n skips none of it', async 
   assert.equal(globalThis.scrolledTo, rows()[1]);
   screen(0, false);
   for (const i of [1, 2, 3, 4]) screen(i, true);
-  await sit(2); // two words take a second and a half
+  await sit(1); // two words take three quarters of a second
   assert.deepEqual(isRead(), [22], 'replies you had no time for are read');
   readNext();
   assert.equal(globalThis.scrolledTo, rows()[2], 'the first reply was skipped');
   screen(1, false);
-  await sit(1.5);
+  toggleDebug();
+  await sit(1);
   assert.deepEqual(isRead(), [22, 23]);
+  assert.match(app.text('#item-debug'), /Now: u23\n2 words at 500 a minute\nSpent .*\nLeft /);
   await sit(10);
   assert.deepEqual(isRead(), [22, 23, 24, 25], 'sitting still did not read the screenful');
 });

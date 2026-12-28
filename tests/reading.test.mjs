@@ -31,7 +31,7 @@ test('a thread reopens at the comment you left', () => {
 });
 
 test('a comment takes as long as its words, not its markup', () => {
-  assert.equal(readingMs(null), 1000);
-  assert.equal(readingMs('word '.repeat(250)), 61_000);
+  assert.equal(readingMs(null), 500);
+  assert.equal(readingMs('word '.repeat(250)), 30_500);
   assert.equal(readingMs('<p>two <a href="a b c">words</a>'), readingMs('two words'));
 });
