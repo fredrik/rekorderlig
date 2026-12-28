@@ -8,7 +8,7 @@ are first guesses, worth changing once they have been lived with.
 ## What counts as read
 
 A clock reads down the page with you. It stands on the first unread comment on
-screen for as long as its words take (`readingMs()`: 500 words a minute and half
+screen for as long as its words take (`readingMs()`: 420 words a minute and half
 a second to settle), marks it read once its end has been on screen, and moves to
 the next. One comment at a time, so a screenful you sit and read fades one by
 one, and `n` never skips replies that only happened to land on screen with the

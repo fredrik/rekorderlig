@@ -39,9 +39,9 @@ export function resumeAt(comments, read, at) {
 }
 
 // The pace of somebody going through a thread rather than studying it. 250, an
-// ordinary pace for prose, was tried first and stood on a long comment for half
-// a minute. The half second on top is for finding the comment.
-export const WORDS_PER_MINUTE = 500;
+// ordinary pace for prose, stood on a long comment for half a minute; 420 was
+// settled on in use, after 500. The half second on top is for finding the comment.
+export const WORDS_PER_MINUTE = 420;
 const SETTLE_MS = 500;
 
 /** The words in a comment's HTML; none in a deleted one. */

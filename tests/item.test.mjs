@@ -180,7 +180,7 @@ test('a screenful is read one comment at a time, and n skips none of it', async 
   toggleDebug();
   await sit(1);
   assert.deepEqual(isRead(), [22, 23]);
-  assert.match(app.text('#item-debug'), /Now: u23\n2 words at 500 a minute\nSpent .*\nLeft /);
+  assert.match(app.text('#item-debug'), /Now: u23\n2 words at 420 a minute\nSpent .*\nLeft /);
   await sit(2);
   assert.deepEqual(isRead(), [22, 23, 24, 25], 'sitting still did not read the screenful');
 });
