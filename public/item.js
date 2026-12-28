@@ -42,9 +42,6 @@ let observer = null;
 /** Index → when it came on screen. */
 const visible = new Map();
 
-/** Comments you marked by hand; scrolling does not overrule you. */
-const byHand = new Set();
-
 /** Comment id → when time or scrolling read it, for as long as its rail takes to fade. */
 const fadingSince = new Map();
 // The wait and the fade of `.comment.read` in styles.css, together.
@@ -134,26 +131,30 @@ function mark(indexes, read) {
   paintProgress();
 }
 
-/** Whether time and scrolling may read a comment: not where you have had your say, nor what a fold put away. */
-const readable = (i) => !byHand.has(state.item.comments[i].id)
-  && !rows[i].hidden && !rows[i].classList.contains('folded');
+/** Whether time and scrolling may read a comment: not what a fold put away. */
+const readable = (i) => !rows[i].hidden && !rows[i].classList.contains('folded');
 function markRead(indexes, by) {
   const { comments, read } = state.item;
   const now = indexes.filter((i) => readable(i) && !read.has(comments[i].id));
-  for (const i of now) fadingSince.set(comments[i].id, Date.now());
+  for (const i of now) {
+    fadingSince.set(comments[i].id, Date.now());
+    rows[i].classList.remove('by-hand');
+  }
   if (now.length) lastMarked = [comments[now.at(-1)].author, by];
   mark(now, true);
 }
 
 /**
  * A tap answers what you see. While the rail is still fading a comment looks
- * unread, so a tap then means "read", not "take that back".
+ * unread, so a tap then means "read", not "take that back". Marked unread, it
+ * starts over: the clock reads it again like any other.
  */
 function toggleRead(i) {
   const { id } = state.item.comments[i];
   const fading = Date.now() - (fadingSince.get(id) ?? 0) < FADE_MS;
   fadingSince.delete(id);
-  byHand.add(id);
+  spent.delete(id);
+  if (visible.has(i)) visible.set(i, Date.now());
   rows[i].classList.add('by-hand');
   mark([i], fading || !state.item.read.has(id));
 }
@@ -221,8 +222,6 @@ function paintClock(waiting, endShown) {
     ...after.map((j) => `${name(j)}: ${wordCount(comments[j].text)} words, ${secs(left(j))}`),
     `Whole screen: ${secs(waiting.reduce((sum, j) => sum + left(j), 0))}`,
   ];
-  const alone = [...visible.keys()].filter((j) => byHand.has(comments[j].id)).sort((a, b) => a - b);
-  if (alone.length) lines.push('', `Set by hand, left alone: ${alone.map(name).join(', ')}`);
   if (lastMarked) lines.push('', `Last read: ${lastMarked[0] ?? 'deleted'}, by ${lastMarked[1]}`);
   panel.textContent = lines.join('\n');
 }
@@ -360,7 +359,6 @@ function renderHead(story) {
 function clear(message) {
   observer?.disconnect();
   visible.clear();
-  byHand.clear();
   spent.clear();
   fadingSince.clear();
   lastMarked = null;

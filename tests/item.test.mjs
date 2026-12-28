@@ -77,18 +77,21 @@ test('a comment dims in view once there has been time to read it, end and all', 
   assert.deepEqual(isRead(), [1, 2, 3, 4]);
 });
 
-test('a tap toggles read, and scrolling does not overrule it', async () => {
-  const { sweep } = await app.load('item.js');
+test('a tap toggles read, and a comment marked unread is read again in its own time', async () => {
   const text = rows()[3].lastChild;
   const tap = (on = text) => text.fire('click', { target: on });
   now += 5000; // the rail has faded since the last test
   tap({ closest: (sel) => sel === 'a' });
   assert.deepEqual(isRead(), [1, 2, 3, 4], 'following a link is not a tap');
+  await sit(0);
   tap();
-  sweep();
-  assert.deepEqual(isRead(), [1, 2, 3]);
+  await sit(0.5);
+  assert.deepEqual(isRead(), [1, 2, 3], 'its clock did not start over');
   tap();
   assert.deepEqual(isRead(), [1, 2, 3, 4]);
+  tap();
+  await sit(1);
+  assert.deepEqual(isRead(), [1, 2, 3, 4], 'the clock passed it by');
   rows()[0].lastChild.fire('click');
   assert.deepEqual(isRead(), [2, 3, 4]);
 });

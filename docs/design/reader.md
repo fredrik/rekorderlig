@@ -26,10 +26,11 @@ it at once and nothing below it ever. Only the rail changes: dimming the words
 as well made a read thread hard to go back to. The fade starts after a second
 and takes two, so it is not a flicker beside the comment you have moved on to.
 
-Tapping a comment's text toggles read and unread, and scrolling does not
-overrule a mark made by hand while the thread is open. A tap while the rail is
-still fading means read, because the comment still looks unread; it used to set
-it back to unread, and the clock then passed it by. The click that brings the
+Tapping a comment's text toggles read and unread. Marked unread, its clock
+starts over and it is read again like any other: orange on screen always means
+the clock will get to it. (Marks made by hand were once left alone, which looked
+like the clock skipping a comment.) A tap while the rail is still fading means
+read, because the comment still looks unread. The click that brings the
 window back to the front is not a tap. Folding (the name line)
 only puts text away; it used to mark the subtree read, which was not wanted.
 Neither time nor scrolling past reads a folded comment or anything under it.
