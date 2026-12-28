@@ -113,7 +113,11 @@ jobs:
 
           READER="postgres://preview_reader:$PREVIEW_PG_READER_PASSWORD@localhost:15432/rekorderlig"
           TARGET="postgres://preview_admin:$PREVIEW_PG_PASSWORD@localhost:15432/$DB_NAME"
-          if pg_dump -Fc --no-owner --no-privileges -f /tmp/prod.dump "$READER" \
+          # Extensions stay behind. The app uses none; what production has is
+          # an operator's diagnostic (`amcheck`), which only a superuser may
+          # create, and one refused statement rolls the whole restore back.
+          if pg_dump -Fc --no-owner --no-privileges --exclude-extension='*' \
+               -f /tmp/prod.dump "$READER" \
              && pg_restore --no-owner --no-privileges --single-transaction -d "$TARGET" /tmp/prod.dump; then
             # A preview must not know anyone's email or admit anyone's cookie:
             # the addresses are the one personal column, and the credential
