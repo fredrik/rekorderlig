@@ -1,6 +1,6 @@
 /* The comments reader, at `/item?id=` — Hacker News' own path, so a thread
    there opens here with only the host swapped. One flat, indented list; what
-   you have read is dimmed and remembered, and a thread opens where you left
+   you have read is marked and remembered, and a thread opens where you left
    it. The rules for "read" are in docs/design/reader.md. */
 
 import { register } from './registry.js';
@@ -20,8 +20,8 @@ const TOP_LINE = 64;
 
 // Reading is saved in small batches: often enough that a killed tab loses a
 // few seconds at most, seldom enough not to be a request per comment.
-// A comment is read once its end has come up to this share of the screen: it
-// dims where you can see it happen, just behind where you are reading.
+// A comment is read once its end has come up to this share of the screen: its
+// rail fades where you can see it happen, just behind where you are reading.
 const READ_LINE = 0.5;
 const SWEEP_MS = 400;
 
@@ -128,6 +128,7 @@ const markRead = (indexes) => mark(indexes.filter((i) => !byHand.has(state.item.
 function toggleRead(i) {
   const { id } = state.item.comments[i];
   byHand.add(id);
+  rows[i].classList.add('by-hand');
   mark([i], !state.item.read.has(id));
 }
 

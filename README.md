@@ -39,8 +39,8 @@ ignored) and **Newest**. A *min match* slider hides anything below a threshold;
 every row shows a match percentage, and **Why** lists the terms that moved it.
 
 **Comments** — the comment count on a story in Feed or Votes opens its thread
-in place. Comments dim as you read past them and are remembered on every
-device, and the thread reopens where you left it. **Next unread** (or `n`)
+in place. A comment's orange edge fades once you have read it, and that is
+remembered on every device, and the thread reopens where you left it. **Next unread** (or `n`)
 jumps ahead. Tap a comment to mark it read or unread by hand; tap its name
 line to fold it and its replies away. The address is Hacker News' own, `/item?id=`, so any thread opens by
 swapping the host.

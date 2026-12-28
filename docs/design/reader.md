@@ -8,8 +8,10 @@ are first guesses, worth changing once they have been lived with.
 ## What counts as read
 
 A comment is read once it has been on screen for a second and its end has
-come up to the middle of the screen, so it dims in view, just behind where
-you are reading. The first version waited until it had left the top, which
+come up to the middle of the screen, so its orange rail fades in view, just
+behind where you are reading. Only the rail changes: dimming the words as well
+made a read thread hard to go back to. The fade starts after a second and takes
+two, so it is not a flicker beside the comment you have moved on to. The first version waited until it had left the top, which
 worked and could not be seen working. A flick to the bottom reads nothing.
 The last screenful may never reach the middle, so resting at the end of the
 thread reads it.

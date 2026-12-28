@@ -537,8 +537,12 @@ ol.comments { list-style: none; margin: 0; padding: 0; }
   border-left: 2px solid var(--accent); scroll-margin-top: 58px;
 }
 .comment.top { margin-top: 26px; }
-.comment.read { border-left-color: var(--line); }
-.comment.read .prose { color: var(--muted); }
+/* Read, the orange drains out of the rail and the words stay as they were: the
+   fade waits a moment and takes its time, so it never pulls the eye back from
+   the next comment. A tap answers at once, and so does going back to unread. */
+.comment { transition: border-left-color .25s ease; }
+.comment.read { border-left-color: var(--line); transition: border-left-color 1.8s ease 1s; }
+.comment.read.by-hand { transition: border-left-color .25s ease; }
 /* The whole line folds the subtree, so it is a full-width target. */
 .comment > .prose { cursor: pointer; }
 .comment-head {
