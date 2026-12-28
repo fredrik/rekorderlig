@@ -16,7 +16,8 @@ comment it went to.
 
 Faster than the clock, you overtake it: scrolling a comment off the top reads
 it if it was on screen for a second. A flick to the bottom reads nothing. The
-clock stops while the tab is hidden; walking away from a visible one costs at
+clock stops while the tab is hidden or its window is not in front (scrolling
+past still reads); walking away from one in front costs at
 most a screenful. The pace is one guess for everybody; `d` shows the clock's
 workings in the right margin of a wide window. It could be learned from
 how fast you overtake it, once that proves worth doing.

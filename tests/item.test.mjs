@@ -177,6 +177,11 @@ test('a screenful is read one comment at a time, and n skips none of it', async 
   readNext();
   assert.equal(globalThis.scrolledTo, rows()[2], 'the first reply was skipped');
   screen(1, false);
+  const tell = (type) => { for (const fn of globalThis.windowListeners[type]) fn(); };
+  tell('blur');
+  await sit(20);
+  assert.deepEqual(isRead(), [22], 'the clock ran behind another window');
+  tell('focus');
   toggleDebug();
   await sit(1);
   assert.deepEqual(isRead(), [22, 23]);

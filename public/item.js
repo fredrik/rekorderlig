@@ -162,7 +162,12 @@ function toggleRead(i) {
 // The click that brings the window back is not a tap on what lies under it.
 const REFOCUS_MS = 300;
 let focusedAt = 0;
-window.addEventListener('focus', () => { focusedAt = Date.now(); });
+// A window behind another still counts as visible, so being away is told by
+// focus. From the events, not `document.hasFocus()`, which is also false on a
+// page just opened from the address bar.
+let away = false;
+window.addEventListener('focus', () => { focusedAt = Date.now(); away = false; });
+window.addEventListener('blur', () => { away = true; });
 
 /**
  * The reading clock. It stands on one comment at a time, the first unread one
@@ -182,7 +187,7 @@ export function sweep() {
   const { comments, read } = state.item;
   const waiting = [...visible.keys()].sort((a, b) => a - b).filter((j) => !read.has(comments[j].id) && readable(j));
   const [i] = waiting;
-  if (i == null) { paintClock(waiting); return; }
+  if (i == null || away) { paintClock(waiting, true); return; }
   const { id, text } = comments[i];
   spent.set(id, (spent.get(id) ?? 0) + tick);
   // Not before its end has been on screen, however long you stay.
@@ -212,7 +217,8 @@ function paintClock(waiting, endShown) {
   const name = (i) => comments[i]?.author ?? 'deleted';
   const left = (i) => Math.max(0, readingMs(comments[i].text) - (spent.get(comments[i].id) ?? 0));
   const [i, ...after] = waiting;
-  const lines = i == null ? ['Nothing on screen for the clock'] : [
+  const lines = away ? ['Paused: this window is not in front', ''] : [];
+  lines.push(...(i == null ? ['Nothing on screen for the clock'] : [
     `Now: ${name(i)}`,
     `${wordCount(comments[i].text)} words at ${WORDS_PER_MINUTE} a minute`,
     `Spent ${secs(spent.get(comments[i].id) ?? 0)} of ${secs(readingMs(comments[i].text))}`,
@@ -221,7 +227,7 @@ function paintClock(waiting, endShown) {
     '',
     ...after.map((j) => `${name(j)}: ${wordCount(comments[j].text)} words, ${secs(left(j))}`),
     `Whole screen: ${secs(waiting.reduce((sum, j) => sum + left(j), 0))}`,
-  ];
+  ]));
   if (lastMarked) lines.push('', `Last read: ${lastMarked[0] ?? 'deleted'}, by ${lastMarked[1]}`);
   panel.textContent = lines.join('\n');
 }

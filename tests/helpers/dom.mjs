@@ -204,7 +204,9 @@ export async function mount({
   globalThis.DOMParser = class {
     parseFromString(html) { return { body: { childNodes: [{ nodeType: 3, textContent: html }] } }; }
   };
-  globalThis.addEventListener = () => {};
+  // Kept, so a test can take the window away and bring it back.
+  globalThis.windowListeners = {};
+  globalThis.addEventListener = (type, fn) => { (globalThis.windowListeners[type] ??= []).push(fn); };
   // A browser tab is not kept alive by a pending timer, and neither should the
   // test runner be: the reveal's fade sits on a 5.5s timeout, which otherwise
   // holds every one of these files open long after its assertions are done.
